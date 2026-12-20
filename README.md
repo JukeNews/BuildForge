@@ -31,7 +31,7 @@ For generic Android profiles, enable **Strict dependency fingerprints** to hash 
 
 CI installs the hash-locked `requirements-build.lock` generated from `requirements-build.in`, audits it with `pip-audit`, and produces a portable ZIP, installer, checksums and build metadata. Refresh the lock with `pip-compile --generate-hashes --allow-unsafe --output-file requirements-build.lock requirements-build.in`, review the diff, then run the full test suite. Archive normalization does not guarantee identical frozen binaries across runner images. Candidates remain unsigned unless separately verified; see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
-MIT license; third-party components retain their licenses. Design references: [Ninja](https://ninja-build.org/manual.html), [CMake](https://cmake.org/cmake/help/latest/prop_gbl/JOB_POOLS.html), [ccache](https://ccache.dev/), [sccache](https://github.com/mozilla/sccache), [psutil](https://psutil.readthedocs.io/).
+[MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE); third-party components retain their licenses. Design references: [Ninja](https://ninja-build.org/manual.html), [CMake](https://cmake.org/cmake/help/latest/prop_gbl/JOB_POOLS.html), [ccache](https://ccache.dev/), [sccache](https://github.com/mozilla/sccache), [psutil](https://psutil.readthedocs.io/).
 
 ## Support
 

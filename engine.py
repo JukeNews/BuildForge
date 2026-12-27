@@ -310,6 +310,16 @@ def run(c, output_arg):
             if not new:
                 return
             requested_units.update(new)
+            # Remove queued cancellations even when no worker or RAM is available.
+            for _ in range(len(q)):
+                s = q.popleft()
+                if s.name in requested_units:
+                    results[s.name] = 'failed'
+                    timings[s.name] = {'state': 'failed', 'seconds': 0, 'cancel_requested': True}
+                    event('unit', name=s.name, state='failed', seconds=0,
+                          log_tail='Selected cancellation requested before launch.')
+                    continue
+                q.append(s)
             attempted = registry.cancel_labels(new)
             event('warning', message='Selected cancellation requested for '
                   + ', '.join(sorted(new))
@@ -346,12 +356,6 @@ def run(c, output_arg):
                     and can_launch(free, len(running), effective_reserve, headroom)
                 ):
                     s = q.popleft()
-                    if s.name in requested_units:
-                        results[s.name] = 'failed'
-                        timings[s.name] = {'state': 'failed', 'seconds': 0, 'cancel_requested': True}
-                        event('unit', name=s.name, state='failed', seconds=0,
-                              log_tail='Selected cancellation requested before launch.')
-                        continue
                     future = pool.submit(
                         compile_one, s, out, compiler, unit_flags[s.name], contexts[s.name], True, registry,
                         **({'track_dependencies': True} if c.get('track_dependencies') else {})

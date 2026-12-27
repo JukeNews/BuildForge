@@ -10,6 +10,14 @@ from tools.package_candidate import bundle, sha256, zip_portable
 
 
 class CandidatePackageTests(unittest.TestCase):
+    def test_archive_cannot_include_itself(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            output = root / 'self.zip'
+            with self.assertRaisesRegex(ValueError, 'outside'):
+                zip_portable(root, output)
+            self.assertFalse(output.exists())
+
     def test_archive_and_checksums(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

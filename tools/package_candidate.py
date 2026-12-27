@@ -73,7 +73,13 @@ def prepare(portable):
     (portable / 'build-metadata.json').write_text(json.dumps(build_metadata(), indent=2, sort_keys=True) + '\n', encoding='utf-8')
 
 
+def _require_external_output(portable, output):
+    if Path(output).resolve().is_relative_to(Path(portable).resolve()):
+        raise ValueError('Package output must be outside the portable directory.')
+
+
 def zip_portable(portable, output):
+    _require_external_output(portable, output)
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for path in sorted(portable.rglob('*'), key=lambda p: p.relative_to(portable).as_posix()):
             if path.is_symlink():
@@ -97,6 +103,7 @@ def bundle(portable, installer, output, *, hash_workers=2):
         raise ValueError('Expected one installer and a portable executable.')
     if not (portable / 'build-metadata.json').is_file():
         raise ValueError('Missing prepared build metadata.')
+    _require_external_output(portable, output)
     output.mkdir(parents=True, exist_ok=False)
     archive = output / (setup[0].name.removesuffix('-Setup.exe') + '-Windows-portable.zip')
     zip_portable(portable, archive)

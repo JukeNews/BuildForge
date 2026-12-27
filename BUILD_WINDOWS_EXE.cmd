@@ -1,6 +1,8 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
+if defined VIRTUAL_ENV goto :python
+if defined CONDA_PREFIX goto :python
 where py.exe >nul 2>&1
 if errorlevel 1 goto :python
 set "PY=py -3"

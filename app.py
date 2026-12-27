@@ -75,6 +75,40 @@ def cpu_times():
     return None
 
 
+def drain_engine(proc, path, events):
+    """Keep draining the child pipe even if the session disk becomes unavailable."""
+    log = None
+    try:
+        try:
+            log = path.open('w', encoding='utf-8')
+        except OSError as exc:
+            events.put(('line', f'Session log unavailable: {exc}'))
+        for line in proc.stdout:
+            if log is not None:
+                try:
+                    log.write(line)
+                    log.flush()
+                except OSError as exc:
+                    events.put(('line', f'Session logging stopped: {exc}'))
+                    try:
+                        log.close()
+                    except OSError:
+                        pass
+                    log = None
+            try:
+                payload = json.loads(line)
+            except ValueError:
+                payload = None
+            events.put(('event', payload) if isinstance(payload, dict) else ('line', line))
+    finally:
+        if log is not None:
+            try:
+                log.close()
+            except OSError as exc:
+                events.put(('line', f'Session log close failed: {exc}'))
+        events.put(('exit', proc.wait()))
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -767,18 +801,7 @@ class App:
         self.recover_btn.configure(state='disabled')
         proc = self.proc
 
-        def read():
-            with self.log_path.open('w', encoding='utf-8') as log:
-                for line in proc.stdout:
-                    log.write(line)
-                    log.flush()
-                    try:
-                        self.q.put(('event', json.loads(line)))
-                    except ValueError:
-                        self.q.put(('line', line))
-            self.q.put(('exit', proc.wait()))
-
-        threading.Thread(target=read, daemon=True).start()
+        threading.Thread(target=drain_engine, args=(proc, self.log_path, self.q), daemon=True).start()
 
     def analyze_log(self):
         if self.proc or self.busy:
@@ -1021,7 +1044,11 @@ class App:
                     else:
                         messagebox.showinfo('Recovery complete', v)
                 elif kind == 'launch':
-                    self.launch(v)
+                    try:
+                        self.launch(v)
+                    except (OSError, ValueError, TypeError) as exc:
+                        self.set_busy(False)
+                        self.status.set(f'Could not start build: {exc}')
                 elif kind == 'line':
                     self.append(v)
                 elif kind == 'event':
@@ -1114,6 +1141,9 @@ class App:
                 'Build running',
                 'Stop scheduling new files and close after current jobs finish?\nChoose No to keep the app open.',
             ):
+                if self.proc is None:
+                    self.root.destroy()
+                    return
                 self.closing = True
                 self.graceful()
             return

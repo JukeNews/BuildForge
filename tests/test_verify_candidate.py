@@ -173,6 +173,9 @@ class SignedCandidateTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive, "w") as archive:
             for name, data, mode in entries:
                 info = zipfile.ZipInfo(name)
+                # On Windows the constructor normalizes backslashes before writing.
+                # Preserve the malformed member name the test intends to exercise.
+                info.filename = name
                 info.create_system = 3
                 info.external_attr = mode << 16
                 archive.writestr(info, data)

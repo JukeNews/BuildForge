@@ -1,0 +1,35 @@
+namespace buildforge_page.policy
+
+const U64_MAX: u64 = 18446744073709551615
+const PAGE_4K: u64 = 4096
+const PAGE_16K: u64 = 16384
+
+fn power_of_two(n: u64) -> bool {
+    if n == 0 { return false }
+    loop (x: u64 = n) {
+        if x == 1 { return true }
+        if x % 2 != 0 { return false }
+        continue (x / 2)
+    }
+}
+
+/// Classify one already-parsed synthetic or real ELF64 PT_LOAD tuple.
+/// -1 = malformed, 0 = valid but no supported page size, 1 = 4 KiB, 3 = both.
+/// Caller retains header/table/architecture/actual-file/segment-count checks.
+@export("buildforge_pt_load_mask_v1")
+pub fn pt_load_mask(extent: u64, start: u64, vaddr: u64, filesz: u64, memsz: u64, alignment: u64) -> i32 {
+    if filesz > memsz || start > extent { return -1 }
+    // Subtraction is safe after the previous bound; never add potentially
+    // overflowing unsigned offsets when checking malformed files.
+    if filesz > extent - start { return -1 }
+    // Python permits an end address exactly 2^64 (exclusive, not stored).
+    if memsz > 0 && vaddr > U64_MAX - (memsz - 1) { return -1 }
+    if alignment > 1 {
+        if !power_of_two(alignment) || start % alignment != vaddr % alignment { return -1 }
+    }
+    let four = alignment >= PAGE_4K && alignment % PAGE_4K == 0 && start % PAGE_4K == vaddr % PAGE_4K
+    let sixteen = alignment >= PAGE_16K && alignment % PAGE_16K == 0 && start % PAGE_16K == vaddr % PAGE_16K
+    if sixteen { return 3 }
+    if four { return 1 }
+    0
+}

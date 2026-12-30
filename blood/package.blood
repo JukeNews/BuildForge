@@ -1,0 +1,10 @@
+Package {
+    name: "buildforge_page"
+    version: "0.1.0"
+    entry: "buildforge_page.main"
+    ffi: Ffi {
+        symbols: [
+            "buildforge_pt_load_mask_v1",
+        ]
+    }
+}

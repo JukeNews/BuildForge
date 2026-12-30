@@ -178,7 +178,7 @@ def check_runtime_layout(parent):
  runtime=make_runtime_dirs(src,parent/"runtime")
  need({p.name for p in runtime.iterdir()}=={"home","app","cache","tmp"},"incomplete runtime state")
  need(list(src.iterdir())==[marker] and marker.read_bytes()==b"unchanged","source tree mutated")
-def one(project,toolroot,work,native):
+def one(project,toolroot,work,native,elf_audit=False):
  d=work/(project.parent.name.replace(" ","_")+"-source")
  kind,suites,count,pins=source_copy(project,d)
  # Static mode also parses all exact vectors; this is only source/architecture prep.
@@ -219,6 +219,10 @@ def one(project,toolroot,work,native):
  worker=run([sys.executable,"-B",Path(__file__).resolve(),"--dll-worker",d,kind,str(count)],d,env)
  proof=json.loads(worker)
  need(proof["native_dll_cases"]==count and proof["native_dll_calls"]==5*count and proof["distinct_registered_threads"]==5 and proof["per_thread_cases"]==[count]*5 and proof["trap_checked_every_call"] is True and proof["dll_sha256"]==dll_pe["sha256"],"incomplete actual native DLL proof")
+ if elf_audit:
+  a=run([sys.executable,"-B",project/"elf_audit.py","--repo",project.parent,"--built-lib",dll,"--scratch",work],d,env)
+  audit=json.loads(a);need(audit["synthetic_files_vs_actual_parser"]==264 and all(audit["outcomes"].values()),"component/actual ELF parser audit incomplete")
+  result["opt_in_elf_audit"]=audit
  need(all(sha_file(d/n)==v and sha_file(project/n)==v for n,v in pins.items()),"source bytes changed")
  result.update({"windows_native_verified":True,"windows_program_executed":True,"blood_banner":version,"clang_banner":clang,
                 "actual_host_machine":host["host_machine"],"actual_process_machine":host["process_machine"],
@@ -237,7 +241,9 @@ def main():
  mode=p.add_mutually_exclusive_group(required=True)
  mode.add_argument("--inspect-only",action="store_true")
  mode.add_argument("--native",action="store_true")
+ p.add_argument("--elf-audit",action="store_true",help="compare with the actual BuildForge ELF parser on synthetic files (requires full checkout)")
  args=p.parse_args()
+ need(not args.elf_audit or args.native,"--elf-audit requires --native")
  if args.native:native_x64() # fail before staging any PE on a non-Windows host
  need(not args.receipt.exists(),"receipt exists")
  with tempfile.TemporaryDirectory(prefix="blood-win-gate-") as temp:
@@ -246,7 +252,7 @@ def main():
   for i,project in enumerate(args.project):
    need(not project.is_symlink(),"linked project root")
    job=w/f"job{i}";job.mkdir()
-   results.append(one(project.resolve(),w/"toolchain",job,args.native))
+   results.append(one(project.resolve(),w/"toolchain",job,args.native,args.elf_audit))
   receipt={"target":TARGET,"compiler":r,"mode":"native-windows-x64" if args.native else "static-inspection-only",
            "projects":results,"native_windows_verified":bool(args.native and all(x["windows_native_verified"] for x in results)),
            "native_arm64_or_android_qualified":False,"binaries_redistributed":False}

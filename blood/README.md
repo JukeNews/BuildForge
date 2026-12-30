@@ -30,3 +30,6 @@ Require each calling thread to register via blood_thread_enter() (return 0 is su
 
 ## Evidence
 The [0.0.24 Windows baseline](https://github.com/JukeNews/BuildForge/actions/runs/52789075994) passed 16 VM suites and 636 page-policy vectors (3,180 calls) on the main thread plus four registered workers. That is not proof for 0.0.28. [Latest branch checks](https://github.com/JukeNews/BuildForge/actions?query=branch%3Aexperiment%2Fblood-0.0.28-source) report 0.0.28 by commit. Linux produces a source-only ZIP; Windows produces a JSON receipt, never the compiler or a linked binary. A passing port-component test is not application integration, performance, clean-install, or release qualification.
+
+## Optional whole-file audit
+Pass `--native --elf-audit` to either CI driver from the full experimental checkout. It creates 264 synthetic x86-64/AArch64 ELF files, compares the actual BuildForge Python parser with aggregated results from the freshly built Blood library, and reports scalar-only per-call medians. This is a developer diagnostic, not a faster runtime or an install requirement. The normal build path still uses the Python parser; no binaries are bundled.

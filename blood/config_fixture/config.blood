@@ -1,0 +1,54 @@
+namespace forge_config_fixture
+@derive(Copy,Eq) pub enum Profile { Builtin, New }
+@derive(Copy,Eq) pub struct Config {
+ profile:Profile=.Builtin, workers:u64=2, budget:i64=100,
+ link:bool=false, page:u64=4096, preflight:bool=false, running:bool=false
+}
+fn smaller(a:u64,b:u64)->u64 {if a<b{a}else{b}}
+pub fn defaults(cpu:u64)->Config {Config{workers:smaller(32u64,if cpu==0u64{2u64}else{cpu})}}
+pub fn locked(c:Config)->bool {c.preflight||c.running}
+pub fn profile_name(c:Config)->str {if c.profile==.Builtin{"New Android project"}else{"New project"}}
+pub fn output_placeholder()->str {"liboutput.so"}
+pub fn set_workers(mut c:Config,n:u64)->bool {
+ if locked(c)||n<1u64||n>64u64{return false};c.workers=n;true
+}
+pub fn preset(mut c:Config,n:u64,cpu:u64)->bool {
+ if n!=4u64&&n!=12u64&&n!=16u64{return false};set_workers(mut c,smaller(n,if cpu==0u64{n}else{cpu}))
+}
+pub fn set_link(mut c:Config,on:bool)->bool {if locked(c){return false};c.link=on;true}
+pub fn set_page(mut c:Config,n:u64)->bool {
+ if locked(c)||(n!=4096u64&&n!=16384u64){return false};c.page=n;true
+}
+pub fn choose_profile(mut c:Config,p:Profile,cpu:u64)->bool {
+ if locked(c){return false};let budget=c.budget;c=defaults(cpu);c.profile=p;c.budget=budget;true
+}
+pub fn simulation_lock(mut c:Config,preflight:bool,running:bool) {c.preflight=preflight;c.running=running}
+pub fn set_budget_tenths(mut c:Config,t:i64) {
+ let n=if t<0i64{0i64}else if t>1000i64{1000i64}else{t}
+ let q=n/10i64;let r=n%10i64
+ c.budget=q+(if r>5i64||(r==5i64&&q%2i64==1i64){1i64}else{0i64})
+}
+pub fn budget_label(c:Config)->str {
+ let name=match c.budget {0i64=>"Pause",25i64=>"Eco",50i64=>"Balanced",75i64=>"Performance",100i64=>"Maximum",_=>"Custom"}
+ "${c.budget}% · ${name}"
+}
+test "configuration fixture accepts only existing non-sensitive choices" {
+ let c=defaults(0u64);assert c.workers==2u64&&c.budget==100i64&&!c.link&&c.page==4096u64
+ assert defaults(128u64).workers==32u64
+ assert preset(mut c,12u64,0u64)&&c.workers==12u64
+ assert preset(mut c,16u64,6u64)&&c.workers==6u64
+ assert !set_workers(mut c,0u64)&&!set_workers(mut c,65u64)
+ assert set_workers(mut c,64u64)&&set_page(mut c,16384u64)&&set_link(mut c,true)
+ assert !set_page(mut c,8192u64)
+ set_budget_tenths(mut c,245i64);assert c.budget==24i64&&budget_label(c)=="24% · Custom"
+ set_budget_tenths(mut c,255i64);assert c.budget==26i64
+ set_budget_tenths(mut c,250i64);assert budget_label(c)=="25% · Eco"
+ simulation_lock(mut c,false,true)
+ assert !set_workers(mut c,4u64)&&!set_link(mut c,false)&&!set_page(mut c,4096u64)&&!choose_profile(mut c,.New,8u64)
+ set_budget_tenths(mut c,0i64);assert budget_label(c)=="0% · Pause"&&locked(c)
+ simulation_lock(mut c,true,false);assert !preset(mut c,4u64,8u64)
+ simulation_lock(mut c,false,false)
+ assert choose_profile(mut c,.New,8u64)&&c.workers==8u64&&c.budget==0i64&&profile_name(c)=="New project"
+}
+
+pub fn main()->u8 {0u8}

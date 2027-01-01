@@ -1,0 +1,81 @@
+namespace forge_render
+@derive(Copy, Eq) pub enum PreviewMsg { SetTheme(Theme), SetStyle(RenderStyle), Animate, Motion, Reduced, Sound, Quit }
+@derive(Copy, Eq) struct FrameKey { theme:Theme, style:RenderStyle, pose:u64, sparks:bool }
+@derive(Copy) struct Preview { image:ui.ImageId, theme:Theme=.Obsidian, style:RenderStyle=.Ascii, animate:bool=false, motion:bool=true, reduced:bool=false, sound:bool=true, reset_clock:bool=false, began:u64=0 }
+fn preview_draw(s:Preview, mut v:ui.View<PreviewMsg>) {
+    let caption=v.style(ui.Style {color:.Some(ui.Color.from_rgb(0xaaa8cbu32,1.0)),font:ui.Font.sized(14.0,ui.FACE_MEDIUM)})
+    v.col("forge",ui.Box{gap:10.0}) {mut v =>
+        v.key(ui.KeyIn.Escape,ui.Mods{},PreviewMsg.Quit)
+        v.text("name","BUILDFORGE // LUMINOUS FORGE",caption)
+        v.text("scope","NATIVE PREVIEW — ENGINE NOT CONNECTED",caption)
+        v.row("theme",ui.Box{gap:8.0}) {mut v =>
+            v.button_box("o","Obsidian",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetTheme(.Obsidian))
+            v.button_box("b","Biolum",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetTheme(.Biolum))
+            v.button_box("u","UV",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetTheme(.Ultraviolet))
+            v.button_box("s","Solar",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetTheme(.Solar))
+            v.button_box("e","Emerald",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetTheme(.Emerald))
+        }
+        v.row("sty",ui.Box{gap:8.0}) {mut v =>
+            v.button_box("a","ASCII",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetStyle(.Ascii))
+            v.button_box("d","Dots",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetStyle(.Dots))
+            v.button_box("g","Glitch",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetStyle(.Glitch))
+            v.button_box("f","Solid",.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.SetStyle(.Solid))
+        }
+        v.row("stage",ui.Box{gap:12.0}) {mut v =>
+            v.image("anvil",ui.Size{w:576.0,h:448.0},s.image)
+            v.col("prefs",ui.Box{gap:12.0}) {mut v =>
+                v.button_box("demo",if s.animate {"Stop preview"}else{"Preview motion"},.Hug,.Fixed{pt:28.0},ui.StyleId.none(),PreviewMsg.Animate)
+                ui.kit.switch(mut v,"motion","Anvil animation",s.motion,PreviewMsg.Motion,.Dark)
+                ui.kit.switch(mut v,"reduced","Reduced motion",s.reduced,PreviewMsg.Reduced,.Dark)
+                ui.kit.switch(mut v,"sound","Sound preference (silent preview)",s.sound,PreviewMsg.Sound,.Dark)
+                v.text("engine","Engine disconnected",caption)
+            }
+        }
+    }
+}
+fn preview_on(mut s:Preview,move msg:PreviewMsg,move cmds:ui.Cmds<PreviewMsg>)->ui.Cmds<PreviewMsg> { match msg {
+    .SetTheme(t)=>s.theme=t,.SetStyle(t)=>s.style=t,.Animate=>{s.animate=!s.animate;s.reset_clock=true},.Motion=>s.motion=!s.motion,.Reduced=>s.reduced=!s.reduced,.Sound=>s.sound=!s.sound,.Quit=>cmds.quit(),
+};cmds }
+fn preview_rgba(s:Preview,tick:u64)->Vec<u8>{
+    let raw=forge_frame(s.theme,s.style,s.animate,tick,s.motion,s.reduced)
+    let rgba:Vec<u8>=[]
+    for i in 0..(raw.len()/3) {let k=i*3;rgba.push(raw[k]);rgba.push(raw[k+1]);rgba.push(raw[k+2]);rgba.push(255)}
+    rgba
+}
+fn preview_key(s:Preview,tick:u64)->FrameKey {let p=render_pose(s.animate,tick,s.motion,s.reduced);FrameKey{theme:s.theme,style:s.style,pose:p,sparks:p==2&&tick%6<3}}
+pub fn preview_run()->u8 needs {ui.WindowHost} {
+    let sh=ui.Window.open(900.0,680.0,"BuildForge Native UI Preview",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+    if !sh.is_open(){return 2u8}
+    let app=Preview{image:ui.ImageId.none()}
+    let rgba=preview_rgba(app,0)
+    let img=sh.upload_image(rgba.view_of(),288,224)
+    if img.is_none(){sh.close();return 6u8}
+    app.image=img
+    let key=preview_key(app,0)
+    let w=ui.Scene.open<PreviewMsg>(96,900.0,680.0)
+    let ev:buf<ui.engine.HostEvent>=std.buf.filled<ui.engine.HostEvent>(16,ui.engine.HostEvent{kind:0u32,mods:0u32,a:0,b:0,t_ns:0u64})
+    let text=ui.OutlineText{advance:8.5}
+    let init=w.step_with(app,mut sh,text,preview_draw)
+    if !(init is ui.engine.FrameKind.Idle){let _=sh.present(mut w,init,w.wants_frame())}
+    let open=true
+    let failed=false
+    while open {
+        open={let into:[ui.engine.HostEvent]=std.buf.slice_mut<ui.engine.HostEvent>(mut ev,0u64,16u64);sh.poll_inputs_with(12u64,mut into,mut w,mut app,text,preview_draw,preview_on)}
+        if open {
+            let now=ui.WindowHost.now_ns()
+            if app.reset_clock{app.began=now;app.reset_clock=false}
+            let tick=if app.animate&&app.motion&&!app.reduced&&now>=app.began{((now-app.began)/33000000)%24}else{0}
+            let next=preview_key(app,tick)
+            if next!=key {
+                let frame=preview_rgba(app,tick)
+                let old=app.image
+                let changed=sh.replace_image(old,frame.view_of(),288,224)
+                if changed.is_none(){failed=true;open=false}else{app.image=changed;key=next;w.invalidate()}
+            }
+            if open{let kind=w.step_with(app,mut sh,text,preview_draw);if !(kind is ui.engine.FrameKind.Idle){let _=sh.present(mut w,kind,w.wants_frame())}}
+        }
+    }
+    sh.release_image(app.image);sh.close()
+    if failed {6u8}else{0u8}
+}
+pub fn preview_main()->u8 {provide {ui.WindowHost}{preview_run()}}

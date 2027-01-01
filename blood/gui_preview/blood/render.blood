@@ -1,0 +1,77 @@
+namespace forge_render
+@derive(Copy, Eq) pub enum Theme { Obsidian, Biolum, Ultraviolet, Solar, Emerald }
+@derive(Copy, Eq) pub enum RenderStyle { Ascii, Dots, Glitch, Solid }
+@derive(Copy, Eq) pub struct Rgb { r: u64, g: u64, b: u64 }
+@derive(Copy) pub struct Palette { bg: Rgb, ink: Rgb, a: Rgb, b: Rgb }
+fn rgb(r: u64, g: u64, b: u64) -> Rgb { Rgb { r, g, b } }
+fn palette(theme: Theme) -> Palette { match theme {
+    .Obsidian => Palette { bg: rgb(7,6,12), ink: rgb(242,239,255), a: rgb(155,140,255), b: rgb(110,231,245) },
+    .Biolum => Palette { bg: rgb(4,9,17), ink: rgb(224,251,255), a: rgb(56,189,248), b: rgb(125,249,255) },
+    .Ultraviolet => Palette { bg: rgb(10,6,18), ink: rgb(255,232,240), a: rgb(192,132,252), b: rgb(255,101,122) },
+    .Solar => Palette { bg: rgb(12,7,5), ink: rgb(255,245,224), a: rgb(251,146,60), b: rgb(253,224,71) },
+    .Emerald => Palette { bg: rgb(4,12,9), ink: rgb(230,255,245), a: rgb(52,211,153), b: rgb(110,231,183) },
+} }
+fn ch(a: u64,b: u64,w: u64)->u64 { (a*(255-w)+b*w+127)/255 }
+fn mix_rgb(a: Rgb,b: Rgb,w: u64)->Rgb { rgb(ch(a.r,b.r,w),ch(a.g,b.g,w),ch(a.b,b.b,w)) }
+fn ad(a: u64,b: u64)->u64 { if a>=b { a-b } else { b-a } }
+fn between(a: u64, lo: u64, hi: u64)->bool { a>=lo && a<=hi }
+pub fn render_pose(running: bool,tick: u64,motion: bool,reduced: bool)->u64 { if running&&motion&&!reduced { (tick/6)%4 } else { 0 } }
+pub fn render_role(cx: u64,cy: u64,p: u64,spark: bool)->u64 {
+    let hy=if p==0 { 5 } else if p==2 { 13 } else { 9 }
+    if between(cx,21,28)&&between(cy,hy,hy+2) { return 4 }
+    if between(cx,29,40) { let mid=hy+1-(cx-29)/4; if between(cy,mid,mid+1) { return 5 } }
+    if spark&&((cx==17&&cy==13)||(cx==18&&cy==14)||(cx==20&&cy==12)||(cx==29&&cy==12)||(cx==31&&cy==14)||(cx==32&&cy==13)||(cx==15&&cy==15)||(cx==34&&cy==15)) { return 6 }
+    if cy==16&&between(cx,8,39) { return 1 }
+    if (cy==17&&between(cx,10,39))||(cy==18&&between(cx,13,36))||(cy==19&&between(cx,16,33))||(between(cy,20,23)&&between(cx,19,29)) { return 2 }
+    if (cy==24&&between(cx,16,32))||(cy==25&&between(cx,12,36)) { return 3 }
+    0
+}
+fn glyph_row(r: u64,y: u64)->u64 {
+    if r==1 { if y==2||y==4 {31}else{0} }
+    else if r==2 { if y==2||y==4 {31}else{10} }
+    else if r==3 { if y==3 {31}else if between(y,1,5){4}else{0} }
+    else if r==4 { if y==0||y==6{14}else if y==1{17}else if y==2||y==3{21}else if y==4{23}else{16} }
+    else if r==5 {if y==3{31}else{0}}
+    else if r==6 {if y==1||y==5{21}else if y==2||y==4{14}else if y==3{31}else{0}}
+    else {0}
+}
+fn render_mask(style: RenderStyle,r: u64,px: u64,py: u64,cx: u64,cy: u64)->bool { match style {
+    .Solid => true,
+    .Ascii => px<5 && py<7 && ((glyph_row(r,py) & (1u64 << (4-px))) != 0),
+    .Dots => { let radius=if r==6{1}else{2}; let dx=ad(px,2); let dy=ad(py,3); dx*dx+dy*dy<=radius*radius },
+    .Glitch => px<5&&py<7&&(r==6||(px*3+py+cx+cy)%4 < (if r==1||r==4{3}else{2})),
+} }
+fn role_color(p: Palette,r: u64)->Rgb {
+    if r==1 {mix_rgb(p.ink,p.b,80)}else if r==2{mix_rgb(p.a,p.ink,96)}else if r==3{mix_rgb(p.bg,p.a,180)}else if r==4{mix_rgb(p.ink,p.a,128)}else if r==5{mix_rgb(p.a,p.b,65)}else{p.b}
+}
+pub fn forge_frame(theme: Theme,style: RenderStyle,running: bool,tick: u64,motion: bool,reduced: bool)->Vec<u8> {
+    let pal=palette(theme)
+    let pose=render_pose(running,tick,motion,reduced)
+    let spark=pose==2&&tick%6<3
+    let out: Vec<u8> = []
+    for y in 0u64..224u64 { for x in 0u64..288u64 {
+        let loss=ad(x,144)*38/144+y*38/224
+        let glow=if loss>=38{0}else{38-loss}
+        let cx=x/6; let cy=y/8
+        let r=render_role(cx,cy,pose,spark)
+        let color=if r==0||!render_mask(style,r,x%6,y%8,cx,cy) {mix_rgb(pal.bg,pal.a,glow)}else{role_color(pal,r)}
+        let final_color=if style==.Solid&&between(r,1,5){mix_rgb(color,pal.b,(x+y)%17)}else{color}
+        out.push(final_color.r.to_u8()); out.push(final_color.g.to_u8()); out.push(final_color.b.to_u8())
+    } }
+    out
+}
+pub fn forge_ppm(bytes: [u8])->Vec<u8> {
+    let out: Vec<u8> = [80,54,10,50,56,56,32,50,50,52,10,50,53,53,10]
+    for i in 0..bytes.len() { out.push(bytes[i]) }
+    out
+}
+test "procedural render geometry" {
+    assert render_role(21,5,0,false)==4
+    assert render_role(21,13,2,true)==4
+    assert render_role(17,13,2,true)==6
+    assert render_role(8,16,0,false)==1
+    assert render_role(24,21,0,false)==2
+    assert render_role(12,25,0,false)==3
+    assert render_role(11,25,0,false)==0
+}
+test "reduced motion suppresses impact pose" { assert render_pose(true,12,true,true)==0; assert render_pose(true,12,false,false)==0; assert render_pose(true,12,true,false)==2 }

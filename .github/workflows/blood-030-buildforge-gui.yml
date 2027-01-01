@@ -1,0 +1,52 @@
+name: BuildForge experimental Rust native Win32 preview compile
+on:
+  push:
+    branches: ['experiment/blood-0.0.30-windows-x64']
+    paths: ['blood/gui_preview/**', '.github/workflows/blood-030-buildforge-gui.yml']
+permissions:
+  contents: read
+concurrency:
+  group: buildforge-rust-win32-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-preview-selftest:
+    if: github.repository == 'JukeNews/BuildForge' && github.ref == 'refs/heads/experiment/blood-0.0.30-windows-x64' && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile native Win32 preview and run only headless checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected native x64 host' }
+          $rust = Get-Command rustc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          & $rust.Source --version --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $work = Join-Path $env:RUNNER_TEMP ('forge-gui-preview-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $src = Join-Path $env:GITHUB_WORKSPACE 'blood\gui_preview'
+          $checks = @{
+            'win_preview.rs' = '7c0803f2e435f2766ff8ff660a587db6db40387d66935b35e4204349db83a147'
+            'render.rs' = '5447194d7796e2d1270c7c46a5854d041d58868e492752dfde7f943d7d30e803'
+          }
+          foreach ($name in $checks.Keys) {
+            if ((Get-FileHash -Algorithm SHA256 (Join-Path $src $name)).Hash.ToLowerInvariant() -ne $checks[$name]) { throw 'Source byte digest differs' }
+          }
+          $exe = Join-Path $work 'forge-preview.exe'
+          & $rust.Source --edition=2021 --target=x86_64-pc-windows-msvc -O (Join-Path $src 'win_preview.rs') -o $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($bytes,60)
+          if ([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b) { throw 'Wrong native PE machine' }
+          & $exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tests = Join-Path $work 'render-tests.exe'
+          & $rust.Source --edition=2021 --target=x86_64-pc-windows-msvc --test (Join-Path $src 'render.rs') -o $tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 $exe
+          Write-Output 'Scope: native Windows compile and pure UI/renderer tests only. No window, capture, build engine or audio.'

@@ -1,0 +1,4 @@
+# Native UI preview — experimental source only
+Rust native Win32 preview renders original five-palette four-style anvil component. No engine or speaker access. The hosted compile gate runs only `--self-test` with no window, using no additional dependencies or package installs. The live `--smoke <new file.ppm>` mode is intended only for a later explicitly authorized visible own window; it refuses foreground loss and compares the captured whole client against its own GDI-rendered reference before any file write. No desktop-wide capture, no focus stealing, no other window actions. No application release.
+
+Blood UI source and pinned dependency manifest are a parallel experimental implementation. They still need official tagged package locking, platform backend compilation and an actual renderer/window check. This CI intentionally does not claim Blood UI parity.

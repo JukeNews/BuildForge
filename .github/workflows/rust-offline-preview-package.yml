@@ -1,0 +1,61 @@
+name: BuildForge Rust unsigned offline preview package
+on:
+  push:
+    branches: ['experiment/rust-offline-preview-package']
+    paths: ['blood/gui_preview/package_rust_preview.py','.github/workflows/rust-offline-preview-package.yml']
+permissions:
+  contents: read
+jobs:
+  native-package:
+    if: github.repository == 'JukeNews/BuildForge' && github.event_name == 'push' && github.ref == 'refs/heads/experiment/rust-offline-preview-package'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact Rust source, installed toolchain notices, and unsigned standalone preview
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected x64 host' }
+          $rust = Get-Command rustc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $version = (& $rust.Source --version --verbose | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch 'host: x86_64-pc-windows-msvc' -or $version -notmatch 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf') { throw 'Expected previously qualified installed Rust compiler commit' }
+          Write-Output $version
+          $sysroot=(& $rust.Source --print sysroot).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $sysroot -PathType Container)) { throw 'Installed toolchain path unavailable' }
+          $rustdoc=Join-Path $sysroot 'share/doc/rust'
+          $pins=@{
+            'LICENSE'='e950f7cb430ec974c41e5e9b5add3dc44b25270c'
+            'blood/gui_preview/responsive_win.rs'='238eb534b3939fd6695556a0cf846e1a064cdf26'
+            'blood/gui_preview/render.rs'='dd65e6f4a614798988a78bc1947f310432289f71'
+            'blood/gui_preview/layout.rs'='ef54a943d924bfc12c8f9ab1882528928d2a8713'
+            'blood/gui_preview/events.rs'='47a35df9ab8890c021cb3598797b50d48b855f8a'
+          }
+          foreach ($path in $pins.Keys) {
+            if ((& git hash-object $path).Trim() -ne $pins[$path]) { throw "Pinned source differs: $path" }
+          }
+          $work=Join-Path $env:RUNNER_TEMP ('forge-rust-preview-package-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $src=Join-Path $env:GITHUB_WORKSPACE 'blood/gui_preview'
+          $app=Join-Path $work 'BuildForge-Rust-Preview.exe'
+          & $rust.Source --edition=2021 --target=x86_64-pc-windows-msvc -O (Join-Path $src 'responsive_win.rs') -o $app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $py=Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $unicode=[string][char]0x00F3
+          & $py.Source -B (Join-Path $src 'package_rust_preview.py') $app (Join-Path $env:GITHUB_WORKSPACE 'LICENSE') $rustdoc (Join-Path $env:RUNNER_TEMP 'forge-rust-preview-review') (Join-Path $work "extract revisi${unicode}n") (Join-Path $work 'proof-frames')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: BuildForge-Rust-Offline-Preview-Windows-x64
+          path: ${{ runner.temp }}/forge-rust-preview-review/*
+          if-no-files-found: error
+          retention-days: 7

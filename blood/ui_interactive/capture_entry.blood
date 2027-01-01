@@ -1,0 +1,2 @@
+namespace forge_render.capture
+pub fn main()->u8 {provide {ui.WindowHost}{forge_render.capture_run()}}

@@ -109,7 +109,7 @@ unsafe fn draw(dc:H,w:i32,h:i32,s:S)->bool{
     let Some(q)=layout::layout(w,h) else{return ok&&txt(dc,12,12,"Resize to at least 400 x 480",col(INK))};
     let compact=!q.wide;
     ok&=gradient(dc,q.header,HEADER_START,DEEP[s.theme]);ok&=stroke(dc,q.header,[52,64,85]);
-    ok&=txt_box(dc,q.title,"BuildForge",INK,if compact{19}else{25},700,0);
+    ok&=txt_box(dc,q.title,"BuildForge",INK,if compact{17}else{25},700,0);
     ok&=txt_box(dc,q.subtitle,"NATIVE PREVIEW / ANVIL LAB",MUTED,if compact{10}else{12},500,0);
     ok&=fill(dc,q.badge,col(BADGE_BG));ok&=stroke(dc,q.badge,[102,80,57]);
     ok&=txt_box(dc,q.badge,if compact{"ENGINE OFFLINE"}else{"ENGINE DISCONNECTED"},BADGE_INK,11,600,7);

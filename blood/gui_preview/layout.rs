@@ -26,7 +26,7 @@ pub fn layout(w:i32,h:i32)->Option<Layout>{
     let header=R{l,t:margin,r,b:margin+if compact{45}else{68}};
     let badge_width=if compact{122}else{170};
     let badge=R{l:r-badge_width-10,t:header.t+(header.height()-25)/2,r:r-10,b:header.t+(header.height()-25)/2+25};
-    let title=R{l:l+12,t:header.t+4,r:badge.l-8,b:header.t+if compact{26}else{37}};
+    let title=R{l:l+12,t:header.t+if compact{3}else{4},r:badge.l-8,b:header.t+if compact{28}else{40}};
     let subtitle=R{l:l+12,t:title.b,r:badge.l-8,b:header.b-3};
     let mut buttons=[R::default();13];
     let (theme_label,theme,cols,body_t)=if compact{

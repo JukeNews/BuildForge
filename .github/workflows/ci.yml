@@ -3,6 +3,7 @@ on:
   push:
     branches-ignore:
       - 'experiment/blood-0.0.30-windows-x64'
+      - 'experiment/rust-gui-responsive-preview'
     tags:
       - '**'
   pull_request:

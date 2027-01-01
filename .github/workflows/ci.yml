@@ -1,6 +1,10 @@
 name: Source checks
 on:
   push:
+    branches-ignore:
+      - 'experiment/blood-0.0.30-windows-x64'
+    tags:
+      - '**'
   pull_request:
   workflow_dispatch:
 permissions:

@@ -1,0 +1,52 @@
+name: BuildForge Rust native synthetic event reducer parity
+on:
+  push:
+    branches: ['experiment/rust-gui-event-reducer']
+    paths: ['blood/gui_preview/events.rs','blood/gui_preview/events_fixture.*','.github/workflows/rust-gui-events.yml']
+permissions:
+  contents: read
+jobs:
+  native-reducer:
+    if: github.repository == 'JukeNews/BuildForge' && github.event_name == 'push' && github.ref == 'refs/heads/experiment/rust-gui-event-reducer'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Own synthetic fixture and native reducer tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected x64 host' }
+          $rust = Get-Command rustc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $version = (& $rust.Source --version --verbose | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch 'host: x86_64-pc-windows-msvc') { throw 'Expected native Windows Rust host' }
+          Write-Output $version
+          if ((& git hash-object blood/gui_preview/layout.rs).Trim() -ne 'ef54a943d924bfc12c8f9ab1882528928d2a8713') { throw 'Prior layout changed' }
+          if ((& git hash-object blood/gui_preview/responsive_win.rs).Trim() -ne '5905489e059a1641cf809e94b5b680dd385b42e1') { throw 'Prior preview changed' }
+          $src = Join-Path $env:GITHUB_WORKSPACE 'blood/gui_preview'
+          $work = Join-Path $env:RUNNER_TEMP ('forge-rust-events-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $py = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $env:FORGE_FIXTURE_RS = Join-Path $work 'fixture.rs'
+          & $py.Source -B (Join-Path $src 'events_fixture.py') (Join-Path $src 'events_fixture.jsonl') $env:FORGE_FIXTURE_RS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 (Join-Path $src 'events_fixture.jsonl')
+          Get-FileHash -Algorithm SHA256 $env:FORGE_FIXTURE_RS
+          $tests = Join-Path $work 'reducer-tests.exe'
+          & $rust.Source --edition=2021 --target=x86_64-pc-windows-msvc --test (Join-Path $src 'events.rs') -o $tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bytes=[System.IO.File]::ReadAllBytes($tests)
+          $pe=[BitConverter]::ToInt32($bytes,60)
+          if ([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b) { throw 'Wrong native PE machine' }
+          & $tests --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 $tests

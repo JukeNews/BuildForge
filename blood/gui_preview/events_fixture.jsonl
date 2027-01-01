@@ -1,0 +1,20 @@
+{"event":"progress","done":1,"total":2,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":false,"cancelled":false,"budget":100,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":1,"cached":0,"failed":0}
+{"event":"finished","expected_units":2,"compiled":1,"cached":1,"failed":0,"all_translated_objects_ready":true,"android_link_verified":false,"device_execution_verified":false,"stopped":false,"cancelled":false,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":false,"track_dependencies":false}
+{"event":"progress","done":1,"total":2,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":false,"cancelled":false,"budget":0,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":1,"cached":0,"failed":0}
+{"event":"progress","done":1,"total":2,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":true,"cancelled":true,"budget":0,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":1,"cached":0,"failed":0}
+{"event":"finished","expected_units":2,"compiled":1,"cached":0,"failed":0,"all_translated_objects_ready":false,"android_link_verified":false,"device_execution_verified":false,"stopped":true,"cancelled":true,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":false,"track_dependencies":false}
+{"event":"finished","expected_units":2,"compiled":1,"cached":0,"failed":0,"all_translated_objects_ready":false,"android_link_verified":false,"device_execution_verified":false,"stopped":true,"cancelled":false,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":false,"track_dependencies":false}
+{"event":"finished","expected_units":2,"compiled":1,"cached":1,"failed":0,"all_translated_objects_ready":true,"android_link_verified":false,"device_execution_verified":false,"stopped":false,"cancelled":false,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":true,"track_dependencies":false}
+{"event":"finished","expected_units":2,"compiled":1,"cached":1,"failed":0,"all_translated_objects_ready":true,"android_link_verified":true,"device_execution_verified":false,"stopped":false,"cancelled":false,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":true,"track_dependencies":false}
+{"event":"progress","done":true,"total":2,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":false,"cancelled":false,"budget":100,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":1,"cached":0,"failed":0}
+{"event":"finished","expected_units":2,"compiled":1,"cached":1,"failed":0,"all_translated_objects_ready":true,"android_link_verified":false,"device_execution_verified":1,"stopped":false,"cancelled":false,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":false,"track_dependencies":false}
+{"event":"unknown"}
+{"event":"phase"}
+{"event":"error"}
+{"event":"progress","done":0,"total":2,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":false,"cancelled":false,"budget":100,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":0,"cached":0,"failed":0}
+{"event":"progress","done":1,"total":3,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":false,"cancelled":false,"budget":100,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":1,"cached":0,"failed":0}
+{"event":"finished","expected_units":3,"compiled":1,"cached":1,"failed":0,"all_translated_objects_ready":true,"android_link_verified":false,"device_execution_verified":false,"stopped":false,"cancelled":false,"selected_cancel_requests":[],"retry_overrides":{},"mixed_flags":false,"link_requested":false,"track_dependencies":false}
+{"event":"progress","done":1.0,"total":2,"active":1,"queued":0,"ram":4,"seconds":1,"stopping":false,"cancelled":false,"budget":100,"target":1,"reserve":1,"priority":"scheduler only","active_units":[],"compiled":1,"cached":0,"failed":0}
+{"event":"finished","event":"progress"}
+[]
+{"event":"progress"

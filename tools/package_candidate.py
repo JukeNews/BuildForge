@@ -16,6 +16,24 @@ PACKAGES = ('altgraph', 'packaging', 'pefile', 'psutil', 'pyinstaller',
             'pyinstaller-hooks-contrib', 'pywin32-ctypes')
 
 
+UPDATER_NAME = 'update_check.py'
+UPDATER_SOURCE = Path(__file__).resolve().parents[1] / UPDATER_NAME
+
+
+def updater_record(portable):
+    """Require the exact project companion as an ordinary root-level file."""
+    path = Path(portable) / UPDATER_NAME
+    names = [p.name for p in Path(portable).iterdir() if p.name.casefold() == UPDATER_NAME]
+    if names != [UPDATER_NAME] or not path.is_file() or path.is_symlink():
+        raise ValueError('Updater companion is missing or linked.')
+    if not 0 < path.stat().st_size <= 64 * 1024:
+        raise ValueError('Invalid updater companion size.')
+    data = path.read_bytes()
+    if data != UPDATER_SOURCE.read_bytes():
+        raise ValueError('Updater companion differs from project source.')
+    return {'path': UPDATER_NAME, 'bytes': len(data),
+            'sha256': hashlib.sha256(data).hexdigest()}
+
 def sha256(path):
     h = hashlib.sha256()
     with path.open('rb') as f:
@@ -38,6 +56,7 @@ def build_metadata():
 def prepare(portable):
     if not (portable / 'BuildForge.exe').is_file():
         raise ValueError('Portable executable is missing.')
+    updater = updater_record(portable)
     notices = portable / 'third-party-build-notices'
     notices.mkdir(exist_ok=True)
     inventory = {}
@@ -70,7 +89,9 @@ def prepare(portable):
         'Build environment package notices, not a complete frozen-runtime license audit.\n'
         'Some listed build tools may not be bundled. Missing notices require manual review.\n',
         encoding='utf-8')
-    (portable / 'build-metadata.json').write_text(json.dumps(build_metadata(), indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    manifest = build_metadata()
+    manifest['updater'] = updater
+    (portable / 'build-metadata.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
 
 
 def _require_external_output(portable, output):
@@ -103,13 +124,23 @@ def bundle(portable, installer, output, *, hash_workers=2):
         raise ValueError('Expected one installer and a portable executable.')
     if not (portable / 'build-metadata.json').is_file():
         raise ValueError('Missing prepared build metadata.')
+    manifest = json.loads((portable / 'build-metadata.json').read_text(encoding='utf-8'))
+    updater = updater_record(portable)
+    if not isinstance(manifest, dict) or manifest.get('updater') != updater:
+        raise ValueError('Missing or mismatched updater manifest record.')
     _require_external_output(portable, output)
     output.mkdir(parents=True, exist_ok=False)
     archive = output / (setup[0].name.removesuffix('-Setup.exe') + '-Windows-portable.zip')
     zip_portable(portable, archive)
+    member = 'BuildForge/' + UPDATER_NAME
+    with zipfile.ZipFile(archive) as zipped:
+        matches = [n for n in zipped.namelist() if n.casefold() == member.casefold()]
+        if matches != [member] or zipped.getinfo(member).file_size != updater['bytes']:
+            raise ValueError('Missing or ambiguous portable updater member.')
+        if hashlib.sha256(zipped.read(member)).hexdigest() != updater['sha256']:
+            raise ValueError('Portable updater checksum mismatch.')
     target = output / setup[0].name
     shutil.copyfile(setup[0], target)
-    manifest = json.loads((portable / 'build-metadata.json').read_text(encoding='utf-8'))
     # These files have just been written into a new, exclusively owned output
     # directory. Hash each once; never reuse digests across builds. Consumers
     # must still verify the downloaded bytes independently.

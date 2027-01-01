@@ -12,6 +12,8 @@ import webbrowser
 
 PROJECT = "BuildForge"
 VERSION = "0.7.0"
+# The shipped GUI and installer are 0.7.0-rc.1. Clear only for stable builds.
+SOURCE_PRERELEASE = "rc.1"
 ROOT = Path(__file__).resolve().parent
 URL = "https://github.com/JukeNews/" + PROJECT
 
@@ -70,12 +72,18 @@ def release_tag(releases):
     return max(tags, key=version, default=None)
 
 
+def newer_stable(tag):
+    target = version(tag) if tag is not None else None
+    current = version(VERSION)
+    return target is not None and (target > current or (target == current and bool(SOURCE_PRERELEASE)))
+
+
 def update_package(check_only):
     req = urllib.request.Request("https://api.github.com/repos/JukeNews/" + PROJECT + "/releases?per_page=30",
                                  headers={"User-Agent": PROJECT + "-update-check"})
     with urllib.request.urlopen(req, timeout=12) as response:
         tag = release_tag(json.loads(response.read(4_000_000)))
-    if tag is None or version(tag) <= version(VERSION):
+    if not newer_stable(tag):
         print(PROJECT, "has no newer stable release.")
         return
     page = URL + "/releases/tag/" + tag

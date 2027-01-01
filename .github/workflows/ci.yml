@@ -46,6 +46,7 @@ jobs:
           Copy-Item LICENSE dist/BuildForge/LICENSE.txt
           Copy-Item README.md dist/BuildForge/README.md
           Copy-Item RELEASE_CHECKLIST.md dist/BuildForge/RELEASE_CHECKLIST.md
+          Copy-Item update_check.py dist/BuildForge/update_check.py
           python tools/package_candidate.py prepare dist/BuildForge
       - name: Native Android NDK compile, link and cache smoke
         if: runner.os == 'Windows' && matrix.python == '3.11'
@@ -68,6 +69,8 @@ jobs:
           if ($result.ExitCode -ne 0) { throw "Install failed: $($result.ExitCode)" }
           try {
             $app = Join-Path $target 'BuildForge.exe'
+            $companion = Join-Path $target 'update_check.py'
+            if (!(Test-Path -LiteralPath $companion -PathType Leaf) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $companion).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath 'update_check.py').Hash) { throw 'Installed updater companion missing or changed' }
             & $app --gui-smoke-test
             if ($LASTEXITCODE -ne 0) { throw 'Installed GUI failed' }
             & $app --engine --help

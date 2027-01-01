@@ -51,5 +51,6 @@ In a Git checkout, review the displayed comparison before typing `yes`.
 Only a clean main branch can fast-forward to the exact commit you approved.
 Rebuild or restart after updating. No dependencies are installed automatically.
 In a downloaded copy, or with `--release`, only stable numeric releases are offered.
+The 0.7.0-rc.1 Windows portable and installer candidates include the optional companion; it can offer the eventual v0.7.0 stable release, but never a prerelease or an older version.
 Approval opens the official release page. Choose and install the appropriate package there.
 No response means no installation. The checker never asks for account details.

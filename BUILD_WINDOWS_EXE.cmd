@@ -22,5 +22,11 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
+copy /Y "update_check.py" "dist\BuildForge\update_check.py" >nul
+if errorlevel 1 (
+ echo Updater companion copy failed.
+ pause
+ exit /b 1
+)
 echo Build created in dist\BuildForge. Test on Windows before distributing.
 pause

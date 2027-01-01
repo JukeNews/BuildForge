@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from tools.package_candidate import bundle
+from tools.package_candidate import bundle, updater_record, UPDATER_SOURCE
 from tools.verify_candidate import (verify_candidate, stage_signed_portable,
                                     verify_signed_candidate, _SIGNED_DOMAIN)
 
@@ -26,7 +26,8 @@ class VerifyCandidateTests(unittest.TestCase):
         installer.mkdir()
         self.commit = "a" * 40
         (portable / "BuildForge.exe").write_bytes(b"synthetic executable")
-        (portable / "build-metadata.json").write_text(json.dumps({"commit": self.commit}), encoding="utf-8")
+        (portable / "update_check.py").write_bytes(UPDATER_SOURCE.read_bytes())
+        (portable / "build-metadata.json").write_text(json.dumps({"commit": self.commit, "updater": updater_record(portable)}), encoding="utf-8")
         (installer / "BuildForge-0.7.0-rc.1-Setup.exe").write_bytes(b"synthetic installer")
         self.out = root / "candidate"
         bundle(portable, installer, self.out)
@@ -138,6 +139,8 @@ class SignedCandidateTests(unittest.TestCase):
         self.version = "0.7.0-rc.1"
         self.metadata = {"commit": self.commit, "status": "synthetic candidate"}
         (self.portable / "BuildForge.exe").write_bytes(b"synthetic executable")
+        (self.portable / "update_check.py").write_bytes(UPDATER_SOURCE.read_bytes())
+        self.metadata["updater"] = updater_record(self.portable)
         (self.portable / "build-metadata.json").write_text(json.dumps(self.metadata), encoding="utf-8")
         (self.portable / "_internal").mkdir()
         (self.portable / "_internal" / "fixture.dll").write_bytes(b"synthetic dll")
@@ -185,14 +188,16 @@ class SignedCandidateTests(unittest.TestCase):
 
     def entries(self):
         return [("BuildForge/BuildForge.exe", b"synthetic executable", stat.S_IFREG | 0o644),
-                ("BuildForge/build-metadata.json", json.dumps(self.metadata).encode(), stat.S_IFREG | 0o644)]
+                ("BuildForge/build-metadata.json", json.dumps(self.metadata).encode(), stat.S_IFREG | 0o644),
+                ("BuildForge/update_check.py", UPDATER_SOURCE.read_bytes(), stat.S_IFREG | 0o644)]
 
     def test_real_signature_and_stage(self):
         self.assertIn("signature and integrity verified", self.verify()["status"])
         result = self.stage()
         stage = result["stage"]
         self.assertEqual(stage.parent, self.stage_parent)
-        self.assertEqual(result["files"], 3)
+        self.assertEqual(result["files"], 4)
+        self.assertEqual((stage / "BuildForge" / "update_check.py").read_bytes(), UPDATER_SOURCE.read_bytes())
         self.assertEqual((stage / "BuildForge" / "BuildForge.exe").read_bytes(), b"synthetic executable")
         self.assertEqual((stage / "BuildForge" / "_internal" / "fixture.dll").read_bytes(), b"synthetic dll")
         self.assertGreaterEqual(result["verify_seconds"], 0)

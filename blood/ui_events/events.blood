@@ -1,0 +1,273 @@
+namespace forge_events
+@derive(Copy,Eq) pub enum Phase { Disconnected, Starting, Running, Paused, Draining, Cancelling, Finalizing, Success, Failed, Stopped, Cancelled }
+@derive(Copy,Eq) pub enum Tone { Start1, Start2, Finish }
+@derive(Copy,Eq) pub struct Play { generation:u64, epoch:u64, tone:Tone }
+@derive(Copy,Eq) pub struct Receipt {
+    expected:u64=0,compiled:u64=0,cached:u64=0,failed:u64=0,
+    complete:bool=false,linked:bool=false,device:bool=false,stopped:bool=false,cancelled:bool=false,link_requested:bool=false
+}
+@derive(Copy,Eq) pub struct State {
+    generation:u64=0,phase:Phase=.Disconnected,link_requested:bool=false,spawned:bool=false,spawn_at:u64=0,
+    done:u64=0,total:u64=0,compiled:u64=0,cached:u64=0,failed:u64=0,
+    receipt:Option<Receipt> = .None,exit_seen:bool=false,exit_code:i64=0,exit_at:u64=0,drained:bool=false,joined:bool=false,fault:bool=false,quarantine:bool=false,
+    stop_requested:bool=false,cancel_requested:bool=false,
+    sound:bool=true,epoch:u64=0,stop_pending:bool=false,
+    first:Option<u64> = .None,second:Option<u64> = .None,finish:Option<u64> = .None,last:Option<u64> = .None
+}
+const LIMIT:u64=1000000u64
+fn add_sat(a:u64,b:u64)->u64 {if a>std.u64.MAX-b {std.u64.MAX}else{a+b}}
+pub fn terminal(s:State)->bool {
+    s.phase==.Success||s.phase==.Failed||s.phase==.Stopped||s.phase==.Cancelled
+}
+pub fn motion_active(s:State)->bool {s.phase==.Running}
+pub fn has_session(s:State)->bool {s.generation!=0u64}
+pub fn counts_label(s:State)->str {"${s.done}/${s.total} units (synthetic)"}
+pub fn label(s:State)->str {
+    match s.phase {
+        .Disconnected=>"Engine disconnected"
+        .Starting=>"Synthetic: starting"
+        .Running=>"Synthetic: building"
+        .Paused=>"Synthetic: paused"
+        .Draining=>"Synthetic: draining"
+        .Cancelling=>"Synthetic: cancelling"
+        .Finalizing=>"Synthetic: finalizing"
+        .Success=>"Synthetic: success"
+        .Failed=>"Synthetic: failed"
+        .Stopped=>"Synthetic: stopped"
+        .Cancelled=>"Synthetic: cancelled"
+    }
+}
+fn current(s:State,j:u64)->bool {j!=0u64&&s.generation==j&&!terminal(s)}
+fn clear(mut s:State) {s.first=.None;s.second=.None;s.finish=.None}
+fn invalidate(mut s:State) {
+    clear(mut s);s.stop_pending=true
+    if s.epoch==std.u64.MAX {s.sound=false}else{s.epoch+=1u64}
+}
+pub fn begin(mut s:State,j:u64,link:bool)->bool {
+    if j==0u64||j<=s.generation||s.quarantine||!(s.phase==.Disconnected||terminal(s)){return false}
+    invalidate(mut s)
+    let sound=s.sound;let epoch=s.epoch
+    s=State{generation:j,phase:.Starting,link_requested:link,sound,epoch,stop_pending:true}
+    true
+}
+pub fn take_stop(mut s:State)->bool {let was=s.stop_pending;s.stop_pending=false;was}
+pub fn set_sound(mut s:State,on:bool) {
+    if s.sound==on||s.epoch==std.u64.MAX{return}
+    invalidate(mut s);s.sound=on&&s.epoch!=std.u64.MAX
+}
+pub fn accepted(mut s:State,j:u64,t:u64)->bool {
+    if !current(s,j)||s.spawned||s.phase!=.Starting{return false}
+    s.spawned=true;s.spawn_at=t;s.phase=.Running
+    if s.sound{s.first=.Some(t);s.second=.Some(add_sat(t,190u64))}
+    true
+}
+pub fn valid_play(s:State,p:Play)->bool {
+    s.sound&&!s.stop_pending&&p.generation==s.generation&&p.epoch==s.epoch
+}
+pub fn poll(mut s:State,t:u64)->Option<Play> {
+    if !s.sound||s.stop_pending{return .None}
+    match s.last { .Some(last)=>{if t<last||t-last<190u64{return .None}} .None=>{} }
+    match s.first { .Some(d)=>{if t<d{return .None};s.first=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Start1})} .None=>{} }
+    match s.second { .Some(d)=>{if t<d{return .None};s.second=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Start2})} .None=>{} }
+    match s.finish { .Some(d)=>{if t<d{return .None};s.finish=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Finish})} .None=>{} }
+    .None
+}
+fn mark_fault(mut s:State) {if !s.fault{s.fault=true;invalidate(mut s)};s.phase=.Finalizing}
+fn settle(mut s:State,t:u64) {
+    if terminal(s)||!s.exit_seen||!s.drained||!s.joined{return}
+    let .Some(r)=s.receipt else{s.phase=.Failed;invalidate(mut s);return}
+    if s.fault||!s.spawned{s.phase=.Failed;invalidate(mut s);return}
+    if s.exit_code==0&&r.complete&&!r.stopped&&!r.cancelled&&(!r.link_requested||r.linked){
+        s.phase=.Success
+        if s.sound&&!s.stop_requested&&!s.cancel_requested {
+            let due=add_sat(s.spawn_at,440u64);s.finish=.Some(if t>due{t}else{due})
+        }
+    }else if s.exit_code==3&&r.cancelled&&!r.complete{s.phase=.Cancelled;invalidate(mut s)}
+    else if s.exit_code==3&&r.stopped&&!r.complete{s.phase=.Stopped;invalidate(mut s)}
+    else{s.phase=.Failed;invalidate(mut s)}
+}
+pub fn request_stop(mut s:State,j:u64) {
+    if current(s,j)&&s.spawned&&!s.stop_requested&&!s.cancel_requested&&!s.exit_seen&&s.receipt==.None {
+        s.stop_requested=true;invalidate(mut s);s.phase=.Draining
+    }
+}
+pub fn request_cancel(mut s:State,j:u64) {
+    if current(s,j)&&s.spawned&&!s.cancel_requested&&!s.exit_seen&&s.receipt==.None {
+        s.cancel_requested=true;invalidate(mut s);s.phase=.Cancelling
+    }
+}
+pub fn exited(mut s:State,j:u64,rc:i64,t:u64) {
+    if !current(s,j){return}
+    if s.exit_seen&&s.exit_code!=rc{mark_fault(mut s)}
+    if !s.exit_seen{s.exit_at=t};s.exit_seen=true;s.exit_code=rc;s.phase=.Finalizing;settle(mut s,t)
+}
+pub fn drained(mut s:State,j:u64,t:u64) {if current(s,j){s.drained=true;settle(mut s,t)}}
+pub fn joined(mut s:State,j:u64,t:u64) {if current(s,j){s.joined=true;settle(mut s,t)}}
+pub fn watchdog(mut s:State,t:u64) {
+    if !terminal(s)&&s.exit_seen&&t>=s.exit_at&&t-s.exit_at>=5000u64&&(!s.drained||!s.joined){s.phase=.Failed;s.quarantine=true;invalidate(mut s)}
+}
+pub fn cleanup_confirmed(mut s:State,j:u64) {if s.generation==j&&terminal(s){s.quarantine=false}}
+fn num(v:std.json.Value,k:str)->Option<u64> {try{v.get(k)?.as_u64()}catch{_=>.None}}
+fn boolean(v:std.json.Value,k:str)->Option<bool> {try{v.get(k)?.as_bool()}catch{_=>.None}}
+fn kind(v:std.json.Value)->Option<str> {try{v.get("event")?.as_str()}catch{_=>.None}}
+fn unique(v:std.json.Value)->bool {
+    match v {
+        .Object{keys,values}=>{
+            let n=keys.len()
+            if n!=values.len()||n>64u64{return false}
+            for i in 0u64..n{for k in 0u64..i{if keys.get(i)==keys.get(k){return false}}}
+            true
+        }
+        _=>false
+    }
+}
+fn parse_receipt(v:std.json.Value)->Option<Receipt> {
+    let .Some(expected)=num(v,"expected_units") else{return .None}
+    let .Some(compiled)=num(v,"compiled") else{return .None}
+    let .Some(cached)=num(v,"cached") else{return .None}
+    let .Some(failed)=num(v,"failed") else{return .None}
+    let .Some(complete)=boolean(v,"all_translated_objects_ready") else{return .None}
+    let .Some(linked)=boolean(v,"android_link_verified") else{return .None}
+    let .Some(device)=boolean(v,"device_execution_verified") else{return .None}
+    let .Some(stopped)=boolean(v,"stopped") else{return .None}
+    let .Some(cancelled)=boolean(v,"cancelled") else{return .None}
+    let .Some(link_requested)=boolean(v,"link_requested") else{return .None}
+    if expected==0u64||expected>LIMIT||compiled>expected||cached>expected||failed>expected||compiled+cached+failed>expected{return .None}
+    if complete!=(compiled+cached==expected&&failed==0u64)||device||linked&&(!complete||!link_requested)||complete&&(stopped||cancelled)||cancelled&&!stopped{return .None}
+    .Some(Receipt{expected,compiled,cached,failed,complete,linked,device,stopped,cancelled,link_requested})
+}
+fn read_progress(mut s:State,v:std.json.Value)->bool {
+    let .Some(done)=num(v,"done") else{return false}
+    let .Some(total)=num(v,"total") else{return false}
+    let .Some(compiled)=num(v,"compiled") else{return false}
+    let .Some(cached)=num(v,"cached") else{return false}
+    let .Some(failed)=num(v,"failed") else{return false}
+    let .Some(active)=num(v,"active") else{return false}
+    let .Some(budget)=num(v,"budget") else{return false}
+    let .Some(stopping)=boolean(v,"stopping") else{return false}
+    let .Some(cancelled)=boolean(v,"cancelled") else{return false}
+    if total==0u64||total>LIMIT||done>total||compiled>done||cached>done||failed>done||compiled+cached+failed>done||active>total||budget>100u64||cancelled&&!stopping{return false}
+    if s.total!=0u64&&(total!=s.total||done<s.done){return false}
+    s.total=total;s.done=done;s.compiled=compiled;s.cached=cached;s.failed=failed
+    if cancelled&&!s.cancel_requested{s.cancel_requested=true;invalidate(mut s)}
+    if stopping&&!s.stop_requested{s.stop_requested=true;invalidate(mut s)}
+    if !s.exit_seen&&!s.fault{s.phase=if s.cancel_requested{.Cancelling}else if s.stop_requested{.Draining}else if budget==0u64{.Paused}else{.Running}}
+    true
+}
+// Only validated own-child event lines; the session owner, not JSON, supplies generation.
+// Non-event stdout lines are separated by the existing Python drain_engine before this boundary.
+pub fn consume(mut s:State,j:u64,line:str,t:u64)->bool {
+    if !current(s,j)||!s.spawned{return false}
+    if s.drained||line.len()>262144u64{mark_fault(mut s);settle(mut s,t);return false}
+    let parsed: Option<std.json.Value> = try{.Some(std.json.Value.parse(line)?)}catch{_=>.None}
+    let .Some(v)=parsed else{mark_fault(mut s);settle(mut s,t);return false}
+    if !unique(v){mark_fault(mut s);settle(mut s,t);return false}
+    let .Some(ev)=kind(v) else{mark_fault(mut s);settle(mut s,t);return false}
+    if ev=="progress" {
+        if s.receipt!=.None||!read_progress(mut s,v){mark_fault(mut s);settle(mut s,t);return false}
+        return true
+    }
+    if ev=="finished" {
+        let .Some(r)=parse_receipt(v) else{mark_fault(mut s);settle(mut s,t);return false}
+        if r.link_requested!=s.link_requested||(s.total!=0u64&&s.total!=r.expected){mark_fault(mut s);settle(mut s,t);return false}
+        match s.receipt { .Some(prev)=>{if prev!=r{mark_fault(mut s);settle(mut s,t);return false}} .None=>{} }
+        s.receipt=.Some(r);s.done=r.compiled+r.cached+r.failed;s.total=r.expected;s.compiled=r.compiled;s.cached=r.cached;s.failed=r.failed;s.phase=.Finalizing
+        settle(mut s,t);return true
+    }
+    if ev=="error"{mark_fault(mut s);settle(mut s,t);return true}
+    if ev=="phase"||ev=="warning"||ev=="unit"{return true}
+    mark_fault(mut s);settle(mut s,t);false
+}
+
+// Frozen producer-shaped examples (engine.py event('progress'/'finished')); not command strings.
+pub fn sample_progress()->str {"{\"event\":\"progress\",\"done\":1,\"total\":2,\"compiled\":1,\"cached\":0,\"failed\":0,\"active\":1,\"budget\":100,\"stopping\":false,\"cancelled\":false}"}
+pub fn sample_success()->str {"{\"event\":\"finished\",\"expected_units\":2,\"compiled\":1,\"cached\":1,\"failed\":0,\"all_translated_objects_ready\":true,\"android_link_verified\":false,\"device_execution_verified\":false,\"stopped\":false,\"cancelled\":false,\"link_requested\":false}"}
+fn sample_cancel()->str {"{\"event\":\"finished\",\"expected_units\":2,\"compiled\":1,\"cached\":0,\"failed\":0,\"all_translated_objects_ready\":false,\"android_link_verified\":false,\"device_execution_verified\":false,\"stopped\":true,\"cancelled\":true,\"link_requested\":false}"}
+fn fresh()->State {
+    let s=State{};let _=begin(mut s,1u64,false);let _=take_stop(mut s);let _=accepted(mut s,1u64,0u64);s
+}
+test "BuildForge adapter rejects malformed JSON and stale jobs" {
+    let s=fresh()
+    assert !consume(mut s,2u64,sample_progress(),1u64)
+    assert s.done==0u64 && !s.fault
+    assert consume(mut s,1u64,sample_progress(),2u64)
+    assert s.done==1u64 && s.total==2u64
+    assert !consume(mut s,1u64,"{\"event\":\"finished\",\"event\":\"progress\"}",3u64)
+    assert s.fault
+    assert consume(mut s,1u64,sample_success(),4u64)
+    exited(mut s,1u64,0i64,5u64);drained(mut s,1u64,5u64);joined(mut s,1u64,5u64)
+    assert s.phase==.Failed && s.finish==.None
+    let z=fresh()
+    assert !consume(mut z,1u64,"{\"event\":\"finished\",\"expected_units\":true}",1u64)
+    assert z.fault
+}
+test "BuildForge adapter waits receipt exit drain and join" {
+    let s=fresh()
+    exited(mut s,1u64,0i64,10u64)
+    assert s.phase==.Finalizing
+    joined(mut s,1u64,11u64)
+    assert s.phase==.Finalizing && s.finish==.None
+    assert consume(mut s,1u64,sample_success(),12u64)
+    assert consume(mut s,1u64,sample_success(),13u64)
+    assert s.phase==.Finalizing && s.finish==.None
+    drained(mut s,1u64,14u64)
+    assert s.phase==.Success && s.done==2u64
+    assert s.finish==.Some(440u64)
+    let bad=fresh();exited(mut bad,1u64,0i64,1u64);drained(mut bad,1u64,2u64);joined(mut bad,1u64,3u64)
+    assert bad.phase==.Failed && bad.finish==.None
+}
+test "BuildForge silent clink queue only two start and one verified end" {
+    let s=fresh();let epoch=s.epoch
+    assert poll(mut s,0u64)==.Some(Play{generation:1u64,epoch,tone:.Start1})
+    assert !accepted(mut s,1u64,1u64)
+    assert poll(mut s,189u64)==.None
+    assert poll(mut s,190u64)==.Some(Play{generation:1u64,epoch,tone:.Start2})
+    assert consume(mut s,1u64,sample_success(),200u64)
+    exited(mut s,1u64,0i64,201u64);drained(mut s,1u64,202u64);joined(mut s,1u64,203u64)
+    assert poll(mut s,439u64)==.None
+    assert poll(mut s,440u64)==.Some(Play{generation:1u64,epoch,tone:.Finish})
+    assert poll(mut s,1000u64)==.None
+    let late=fresh();assert consume(mut late,1u64,sample_success(),1u64);exited(mut late,1u64,0i64,2u64);drained(mut late,1u64,3u64);joined(mut late,1u64,4u64)
+    let late_epoch=late.epoch
+    assert poll(mut late,800u64)==.Some(Play{generation:1u64,epoch:late_epoch,tone:.Start1})
+    assert poll(mut late,801u64)==.None
+    assert poll(mut late,990u64)==.Some(Play{generation:1u64,epoch:late_epoch,tone:.Start2})
+    assert poll(mut late,1180u64)==.Some(Play{generation:1u64,epoch:late_epoch,tone:.Finish})
+}
+test "BuildForge cancel mute fault and watchdog invalidate cues" {
+    let s=fresh()
+    let .Some(p)=poll(mut s,0u64) else {assert false;return}
+    assert valid_play(s,p)
+    set_sound(mut s,false);assert !valid_play(s,p);assert take_stop(mut s)
+    set_sound(mut s,true);assert take_stop(mut s);assert poll(mut s,190u64)==.None
+    request_cancel(mut s,1u64);assert take_stop(mut s)
+    assert consume(mut s,1u64,sample_cancel(),200u64)
+    exited(mut s,1u64,3i64,201u64);drained(mut s,1u64,202u64);joined(mut s,1u64,203u64)
+    assert s.phase==.Cancelled&&poll(mut s,1000u64)==.None
+    let q=fresh();exited(mut q,1u64,0i64,10u64);watchdog(mut q,5010u64);assert q.quarantine&&q.phase==.Failed
+    assert !begin(mut q,2u64,false);cleanup_confirmed(mut q,1u64);assert begin(mut q,2u64,false)
+    assert !consume(mut q,1u64,sample_success(),5100u64)
+}
+
+test "BuildForge adapter twelve admissible receipt barrier orders" {
+    let orders: [[u64;4];12] = [[0,1,2,3],[0,1,3,2],[0,2,1,3],[0,2,3,1],[0,3,1,2],[0,3,2,1],[1,0,2,3],[1,0,3,2],[1,3,0,2],[3,0,1,2],[3,0,2,1],[3,1,0,2]]
+    for i in 0u64..12u64 {
+        let s=fresh()
+        for k in 0u64..4u64 {
+            let t=10u64+k
+            match orders[i][k] {
+                0u64=>{assert consume(mut s,1u64,sample_success(),t)}
+                1u64=>exited(mut s,1u64,0i64,t)
+                2u64=>drained(mut s,1u64,t)
+                _=>joined(mut s,1u64,t)
+            }
+            if k<3u64 {assert s.phase!=.Success}
+        }
+        assert s.phase==.Success && s.finish==.Some(440u64)
+    }
+    let bad=fresh()
+    assert consume(mut bad,1u64,sample_success(),1u64)
+    assert !consume(mut bad,1u64,sample_cancel(),2u64)
+    exited(mut bad,1u64,0i64,3u64);drained(mut bad,1u64,4u64);joined(mut bad,1u64,5u64)
+    assert bad.phase==.Failed&&bad.finish==.None
+}

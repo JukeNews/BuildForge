@@ -1,0 +1,29 @@
+namespace forge_render
+test "BuildForge synthetic event status is visible through preserved preview" {
+    let app=Preview{image:ui.ImageId.none()}
+    let scene=ui.Scene.open<PreviewMsg>(96u64,900.0,680.0)
+    scene.prefer(.Instant)
+    let shell=ui.FakeShell{};let text=ui.OutlineText{advance:8.5}
+    let _=scene.step_with(app,mut shell,text,preview_draw)
+    assert !forge_events.has_session(app.build)
+    assert forge_events.begin(mut app.build,1u64,false)
+    let _=forge_events.take_stop(mut app.build)
+    assert forge_events.accepted(mut app.build,1u64,0u64)
+    assert preview_key(app,12u64).pose==2u64
+    assert preview_apply_line(mut app,1u64,forge_events.sample_progress(),10u64)
+    scene.invalidate();let _=scene.step_with(app,mut shell,text,preview_draw)
+    let .Some(_)=scene.rect_of(ui.key("forge").child("stage").child("prefs").child("progress")) else {assert false;return}
+    assert forge_events.label(app.build)=="Synthetic: building"
+    assert forge_events.counts_label(app.build)=="1/2 units (synthetic)"
+    scene.input_with(mut app,.Activate{id:ui.key("forge").child("stage").child("prefs").child("reduced").child("action")},preview_draw,preview_on)
+    assert app.reduced&&preview_key(app,12u64).pose==0u64
+    scene.input_with(mut app,.Activate{id:ui.key("forge").child("stage").child("prefs").child("sound").child("action")},preview_draw,preview_on)
+    assert !app.sound
+    assert forge_events.poll(mut app.build,190u64)==.None
+    assert preview_apply_line(mut app,1u64,forge_events.sample_success(),200u64)
+    forge_events.exited(mut app.build,1u64,0i64,201u64)
+    forge_events.drained(mut app.build,1u64,202u64);forge_events.joined(mut app.build,1u64,203u64)
+    assert forge_events.label(app.build)=="Synthetic: success"
+    assert preview_key(app,12u64).pose==0u64
+    assert forge_events.poll(mut app.build,1000u64)==.None
+}

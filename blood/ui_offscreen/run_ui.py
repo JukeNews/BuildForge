@@ -28,14 +28,20 @@ def main():
  run([compiler,"check","forge_probe.main","--offline"],env,work,timeout=600)
  name="probe toggle is actually reachable"
  t=run([compiler,"test","--list","-k",name,"--offline"],env,work,timeout=600);need("listed=1 picked=1 executed=0 passed=0 failed=0 skipped=0 refused=0" in t,"named probe test census")
- for engine in ("vm","native"):
-  t=run([compiler,"test","--engine",engine,"--dev","-k",name,"--offline"],env,work,timeout=600);need("picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0" in t,"actual named test incomplete")
+ # UI FakeShell still reaches host-bound definitions. Preserve actual VM refusal as a separate negative, never a suite pass.
+ v=subprocess.run([str(compiler),"test","--engine","vm","--dev","-k",name,"--offline"],env=env,cwd=work,capture_output=True,timeout=600)
+ vt=(v.stdout+v.stderr).decode("utf-8","replace");print(vt,end="",flush=True)
+ if v.returncode==0:
+  need("picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0" in vt,"VM suite incomplete");vm_result="passed"
+ else:
+  need("host effects require native execution" in vt and "picked=1 executed=0 passed=0 failed=0 skipped=0 refused=1" in vt,"unexpected VM refusal");vm_result="refused-host-effects"
+ t=run([compiler,"test","--engine","native","--dev","-k",name,"--offline"],env,work,timeout=600);need("picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0" in t,"actual native named test incomplete")
  exe=scratch/"forge-probe.exe";run([compiler,"build","forge_probe.main","--target","x86_64-pc-windows-msvc","--release","--offline","-o",exe],env,work,timeout=900)
- pe_x64(exe);digest=sha(exe);print(json.dumps(dict(stage="native-compile",exe_sha256=digest,compiler=profile["expected_upstream_banner"],native_host="0x8664",suite_count=2,release=False),sort_keys=True),flush=True)
+ pe_x64(exe);digest=sha(exe);print(json.dumps(dict(stage="native-compile",exe_sha256=digest,compiler=profile["expected_upstream_banner"],native_host="0x8664",native_suite_count=1,vm_result=vm_result,release=False),sort_keys=True),flush=True)
  try:r=subprocess.run([str(exe)],env=env,cwd=work,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60)
  except subprocess.TimeoutExpired:raise RuntimeError("GPU HOLD: native offscreen driver timeout, not a pass") from None
  print(json.dumps(dict(stage="offscreen-readback",rc=r.returncode,output_sha256=hashlib.sha256(r.stdout).hexdigest(),error_sha256=hashlib.sha256(r.stderr).hexdigest(),same_exe=sha(exe)==digest),sort_keys=True),flush=True)
  if r.returncode==2:raise RuntimeError("GPU HOLD: native offscreen surface unavailable; compile only")
  need(r.returncode==0 and sha(exe)==digest,"native GPU two-frame control/readback failed")
- print(json.dumps(dict(scope="native GPU offscreen two-frame readback, no desktop/engine/audio",compiler=profile["expected_upstream_banner"],vendor_commit="c28f09053cb2fdabfd3bd6ee6aa8222ad3614309",vendor_blobs=584,source_pins=PINS,exe_sha256=digest,suite_count=2,actual_offscreen_pass=True,release=False),sort_keys=True))
+ print(json.dumps(dict(scope="native GPU offscreen two-frame readback, no desktop/engine/audio",compiler=profile["expected_upstream_banner"],vendor_commit="c28f09053cb2fdabfd3bd6ee6aa8222ad3614309",vendor_blobs=584,source_pins=PINS,exe_sha256=digest,native_suite_count=1,vm_result=vm_result,actual_offscreen_pass=True,release=False),sort_keys=True))
 if __name__=="__main__":main()

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.package_candidate import bundle
+from tools.package_candidate import bundle, updater_record, UPDATER_SOURCE
 from updater import (
     SecureUpdater,
     UpdateError,
@@ -25,7 +25,8 @@ def _make_candidate(root: Path, version: str, commit: str, exe_bytes: bytes):
     installer.mkdir(parents=True, exist_ok=True)
     (portable / "BuildForge.exe").write_bytes(exe_bytes)
     (portable / "README.txt").write_text(f"version={version}", encoding="utf-8")
-    (portable / "build-metadata.json").write_text(json.dumps({"commit": commit}), encoding="utf-8")
+    (portable / "update_check.py").write_bytes(UPDATER_SOURCE.read_bytes())
+    (portable / "build-metadata.json").write_text(json.dumps({"commit": commit, "updater": updater_record(portable)}), encoding="utf-8")
     (installer / f"BuildForge-{version}-Setup.exe").write_bytes(b"setup-" + exe_bytes)
     bundle(portable, installer, out, hash_workers=1)
     manifest_sha = hashlib.sha256((out / "build-metadata.json").read_bytes()).hexdigest()
@@ -143,10 +144,12 @@ class UpdaterTests(unittest.TestCase):
             committed = updater.activate(staged)
             self.assertEqual(committed["phase"], "committed")
             self.assertEqual((install_dir / "BuildForge.exe").read_bytes(), b"v0.7.0-bin")
+            self.assertEqual((install_dir / "update_check.py").read_bytes(), UPDATER_SOURCE.read_bytes())
 
             rolled = updater.rollback_last()
             self.assertEqual(rolled["phase"], "rolled_back")
             self.assertEqual((install_dir / "BuildForge.exe").read_bytes(), b"v0.7.0-rc.1-bin")
+            self.assertFalse((install_dir / "update_check.py").exists())
 
 
 if __name__ == "__main__":

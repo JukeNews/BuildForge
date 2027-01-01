@@ -1,0 +1,110 @@
+fn preview_accent(t:Theme)->u32 {
+    match t {
+        .Obsidian => 0x9b8cffu32
+        .Biolum => 0x38bdf8u32
+        .Ultraviolet => 0xc084fcu32
+        .Solar => 0xfb923cu32
+        .Emerald => 0x34d399u32
+    }
+}
+fn preview_deep(t:Theme)->u32 {
+    match t {
+        .Obsidian => 0x20213cu32
+        .Biolum => 0x123044u32
+        .Ultraviolet => 0x331d43u32
+        .Solar => 0x362919u32
+        .Emerald => 0x13372bu32
+    }
+}
+fn preview_theme_name(t:Theme)->str {
+    match t {
+        .Obsidian => "Obsidian"
+        .Biolum => "Biolum"
+        .Ultraviolet => "Ultraviolet"
+        .Solar => "Solar"
+        .Emerald => "Emerald"
+    }
+}
+fn preview_style_name(t:RenderStyle)->str {
+    match t {
+        .Ascii => "ASCII"
+        .Dots => "Dots"
+        .Glitch => "Glitch"
+        .Solid => "Solid"
+    }
+}
+fn preview_chip(mut v:ui.View<PreviewMsg>,id:str,label:str,w:f32,active:bool,accent:u32,move msg:PreviewMsg) {
+    let chosen=v.style(ui.Style {
+        color:.Some(ui.Color.from_rgb(if active {0xf6f4ffu32}else{0xb8c2d4u32},1.0)),
+        bg:.Some(ui.Color.from_rgb(if active {0x283247u32}else{0x151b26u32},1.0)),
+        border:.Some(ui.Color.from_rgb(if active {accent}else{0x303b4du32},1.0)), border_w:1.0,
+        hover_bg:.Some(ui.Color.from_rgb(0x29364bu32,1.0)),
+        pressed_bg:.Some(ui.Color.from_rgb(0x344057u32,1.0)),
+        radius:7.0,pad:ui.Insets.xy(8.0,5.0),
+        font:ui.Font.sized(13.0,ui.FACE_MEDIUM)
+    })
+    v.button_box(id,label,.Fixed{pt:w},.Fixed{pt:30.0},chosen,move msg)
+}
+fn preview_draw(s:Preview, mut v:ui.View<PreviewMsg>) {
+    let accent=preview_accent(s.theme)
+    let root=v.style(ui.Style{bg:.Some(ui.Color.from_rgb(0x0b0e15u32,1.0)),pad:ui.Insets.all(18.0)})
+    let title=v.style(ui.Style{color:.Some(ui.Color.from_rgb(0xf0f2f8u32,1.0)),font:ui.Font.sized(25.0,ui.FACE_BOLD)})
+    let caption=v.style(ui.Style{color:.Some(ui.Color.from_rgb(0xb2bdd0u32,1.0)),font:ui.Font.sized(13.0,ui.FACE_MEDIUM)})
+    let section=v.style(ui.Style{color:.Some(ui.Color.from_rgb(accent,1.0)),font:ui.Font.sized(12.0,ui.FACE_MEDIUM)})
+    let value=v.style(ui.Style{color:.Some(ui.Color.from_rgb(0xe7edf6u32,1.0)),font:ui.Font.sized(17.0,ui.FACE_MEDIUM)})
+    let header=v.style(ui.Style{
+        bg:.Some(ui.Color.from_rgb(0x171a2au32,1.0)),
+        gradient:.Some(ui.Gradient{from:ui.Color.from_rgb(0x171a2au32,1.0),to:ui.Color.from_rgb(preview_deep(s.theme),1.0)}),
+        radius:12.0,pad:ui.Insets.xy(16.0,11.0),border_w:1.0,border:.Some(ui.Color.from_rgb(0x344055u32,1.0))
+    })
+    let badge=v.style(ui.Style{color:.Some(ui.Color.from_rgb(0xf4d3a3u32,1.0)),bg:.Some(ui.Color.from_rgb(0x30261du32,1.0)),border_w:1.0,border:.Some(ui.Color.from_rgb(0x665039u32,1.0)),radius:6.0,pad:ui.Insets.xy(9.0,6.0),font:ui.Font.sized(12.0,ui.FACE_MEDIUM)})
+    let panel=v.style(ui.Style{
+        bg:.Some(ui.Color.from_rgb(0x131923u32,1.0)),border_w:1.0,border:.Some(ui.Color.from_rgb(0x2a3547u32,1.0)),radius:12.0,pad:ui.Insets.all(14.0)
+    })
+    let state=if s.reduced{"Reduced motion - static"}else if !s.motion{"Animation disabled"}else if s.animate{"Working sample"}else{"Idle"}
+    v.col("forge",ui.Box{h:.Fill,gap:10.0,style:root}) {mut v =>
+        v.key(ui.KeyIn.Escape,ui.Mods{},PreviewMsg.Quit)
+        v.row("header",ui.Box{gap:12.0,align:.Center,style:header}) {mut v =>
+            v.col("brand",ui.Box{w:.Fill,gap:2.0}) {mut v =>
+                v.text("name","BuildForge",title)
+                v.text("scope","NATIVE PREVIEW  /  ANVIL & THEME LAB",caption)
+            }
+            v.text("badge","ENGINE DISCONNECTED",badge)
+        }
+        v.row("theme",ui.Box{gap:7.0,align:.Center}) {mut v =>
+            v.text_box("label","THEME",.Fixed{pt:65.0},.Hug,section)
+            preview_chip(mut v,"o","Obsidian",91.0,s.theme==.Obsidian,accent,PreviewMsg.SetTheme(.Obsidian))
+            preview_chip(mut v,"b","Biolum",85.0,s.theme==.Biolum,accent,PreviewMsg.SetTheme(.Biolum))
+            preview_chip(mut v,"u","UV",58.0,s.theme==.Ultraviolet,accent,PreviewMsg.SetTheme(.Ultraviolet))
+            preview_chip(mut v,"s","Solar",73.0,s.theme==.Solar,accent,PreviewMsg.SetTheme(.Solar))
+            preview_chip(mut v,"e","Emerald",91.0,s.theme==.Emerald,accent,PreviewMsg.SetTheme(.Emerald))
+        }
+        v.row("sty",ui.Box{gap:7.0,align:.Center}) {mut v =>
+            v.text_box("label","GLYPH",.Fixed{pt:65.0},.Hug,section)
+            preview_chip(mut v,"a","ASCII",75.0,s.style==.Ascii,accent,PreviewMsg.SetStyle(.Ascii))
+            preview_chip(mut v,"d","Dots",75.0,s.style==.Dots,accent,PreviewMsg.SetStyle(.Dots))
+            preview_chip(mut v,"g","Glitch",75.0,s.style==.Glitch,accent,PreviewMsg.SetStyle(.Glitch))
+            preview_chip(mut v,"f","Solid",75.0,s.style==.Solid,accent,PreviewMsg.SetStyle(.Solid))
+        }
+        v.row("stage",ui.Box{gap:12.0}) {mut v =>
+            v.col("visual",ui.Box{w:.Fixed{pt:478.0},gap:8.0,align:.Center,style:panel}) {mut v =>
+                v.text("panel-label","ANVIL / LIVE STYLE SAMPLE",section)
+                v.image("anvil",ui.Size{w:432.0,h:336.0},s.image)
+                v.text("panel-foot","Procedural geometry  /  no audio output",caption)
+            }
+            v.col("prefs",ui.Box{w:.Fill,gap:9.0,style:panel}) {mut v =>
+                v.text("state-label","PREVIEW STATE",section)
+                v.text("state",state,value)
+                v.text("theme-label","ACTIVE THEME / GLYPH",section)
+                v.text("theme-value",preview_theme_name(s.theme),value)
+                v.text("glyph-value",preview_style_name(s.style),caption)
+                preview_chip(mut v,"demo",if s.animate{"Stop motion sample"}else{"Preview motion"},164.0,s.animate,accent,PreviewMsg.Animate)
+                ui.kit.switch(mut v,"motion","Animate anvil",s.motion,PreviewMsg.Motion,.Dark)
+                ui.kit.switch(mut v,"reduced","Reduced motion",s.reduced,PreviewMsg.Reduced,.Dark)
+                ui.kit.switch(mut v,"sound","Sound preference",s.sound,PreviewMsg.Sound,.Dark)
+                v.text("engine","Engine disconnected",caption)
+            }
+        }
+        v.text("foot","01 / UI PREVIEW    |    No build launched. Sound preference only.",caption)
+    }
+}

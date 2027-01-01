@@ -80,7 +80,7 @@ jobs:
       - name: Retain verified offscreen PNGs and compile receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: buildforge-blood-interactive-preview-proof
+          name: buildforge-blood-polished-preview-proof
           path: ${{ runner.temp }}/forge-preview-${{ github.run_id }}/*
           if-no-files-found: error
           retention-days: 3

@@ -14,8 +14,8 @@ fn cap_point(i:u64)->(u64,u64) {
     }
 }
 fn cap_golden(strike:bool)->[u8;24] {
-    if strike {[29,26,48,24,21,40,197,189,255,110,231,245,199,236,252,185,179,255,111,107,187,7,6,12]}
-    else {[29,26,48,196,190,255,17,15,29,13,11,22,199,236,252,185,179,255,111,107,187,7,6,12]}
+    if strike {[48,28,13,39,23,11,253,195,141,253,224,71,254,238,174,253,185,120,184,111,45,12,7,5]}
+    else {[29,26,48,198,189,255,17,15,29,13,11,22,201,236,252,188,177,255,111,101,184,7,6,12]}
 }
 fn cap_near(a:u8,b:u8)->bool {
     let x=a.to_u64();let y=b.to_u64()
@@ -28,15 +28,15 @@ fn cap_pixels(w:ui.Scene<PreviewMsg>,sh:ui.Window,strike:bool)->u8 needs {ui.Win
     let px: buf<u8> = std.buf.filled<u8>(total,0u8)
     let got={let dst:[u8]=std.buf.slice_u8_mut(mut px,0u64,total);sh.read_pixels(mut dst)}
     if got!=total{return 13u8}
-    let .Some(rect)=w.rect_of(ui.key("forge").child("stage").child("anvil")) else{return 14u8}
-    if !(rect.x>=0.0&&rect.y>=0.0&&rect.w==576.0&&rect.h==448.0&&rect.x+rect.w<=CAPW.to_f32()&&rect.y+rect.h<=CAPH.to_f32()){return 15u8}
+    let .Some(rect)=w.rect_of(ui.key("forge").child("stage").child("visual").child("anvil")) else{return 14u8}
+    if !(rect.x>=0.0&&rect.y>=0.0&&rect.w==432.0&&rect.h==336.0&&rect.x+rect.w<=CAPW.to_f32()&&rect.y+rect.h<=CAPH.to_f32()){return 15u8}
     let expected=cap_golden(strike);let opposite=cap_golden(!strike)
     let other_matches=true
     for i in 0u64..8u64{
         let (x,y)=cap_point(i)
         // A native layout may have fractional origin; take actual physical pixel centers in its rect.
-        let sx=(rect.x+x.to_f32()*2.0+1.0).to_u64()
-        let sy=(rect.y+y.to_f32()*2.0+1.0).to_u64()
+        let sx=(rect.x+(x.to_f32()+0.5)*1.5).to_u64()
+        let sy=(rect.y+(y.to_f32()+0.5)*1.5).to_u64()
         if sx>=CAPW||sy>=CAPH{return 26u8}
         let at=(sy*CAPW+sx)*4u64
         let k=i*3u64
@@ -46,7 +46,7 @@ fn cap_pixels(w:ui.Scene<PreviewMsg>,sh:ui.Window,strike:bool)->u8 needs {ui.Win
     if other_matches {25u8}else{0u8}
 }
 fn cap_run(mut sh:ui.Window)->u8 needs {ui.WindowHost} {
-    let app=Preview{image:ui.ImageId.none(),style:.Solid,sound:false}
+    let app=Preview{image:ui.ImageId.none(),style:.Dots,sound:false}
     let w=ui.Scene.open<PreviewMsg>(96u64,CAPW.to_f32(),CAPH.to_f32())
     w.prefer(.Instant)
     let text=ui.OutlineText{advance:8.5}
@@ -55,6 +55,9 @@ fn cap_run(mut sh:ui.Window)->u8 needs {ui.WindowHost} {
         if strike{
             w.input_with(mut app,.Activate{id:ui.key("forge").child("stage").child("prefs").child("demo")},preview_draw,preview_on)
             if !app.animate{return 3u8}
+            w.input_with(mut app,.Activate{id:ui.key("forge").child("theme").child("s")},preview_draw,preview_on)
+            w.input_with(mut app,.Activate{id:ui.key("forge").child("sty").child("f")},preview_draw,preview_on)
+            if app.theme!=.Solar||app.style!=.Solid{return 3u8}
         }
         let pixels=preview_rgba(app,if strike{12u64}else{0u64})
         if pixels.len()!=258048u64{return 4u8}
@@ -90,4 +93,29 @@ test "interactive preview packing rejects malformed RGB and preserves exact RGBA
         for ch in 0u64..3u64{assert raw[i*3u64+ch]==rgba[i*4u64+ch]}
         assert rgba[i*4u64+3u64]==255u8
     }
+}
+test "restyled preview routes preserve all original controls" {
+    let app=Preview{image:ui.ImageId.none()}
+    let w=ui.Scene.open<PreviewMsg>(96u64,CAPW.to_f32(),CAPH.to_f32())
+    w.prefer(.Instant)
+    let shell=ui.FakeShell {};let text=ui.OutlineText{advance:8.5}
+    let _=w.step_with(app,mut shell,text,preview_draw)
+    let theme=ui.key("forge").child("theme")
+    let sty=ui.key("forge").child("sty")
+    let prefs=ui.key("forge").child("stage").child("prefs")
+    w.input_with(mut app,.Activate{id:theme.child("b")},preview_draw,preview_on);assert app.theme==.Biolum
+    w.input_with(mut app,.Activate{id:theme.child("u")},preview_draw,preview_on);assert app.theme==.Ultraviolet
+    w.input_with(mut app,.Activate{id:theme.child("s")},preview_draw,preview_on);assert app.theme==.Solar
+    w.input_with(mut app,.Activate{id:theme.child("e")},preview_draw,preview_on);assert app.theme==.Emerald
+    w.input_with(mut app,.Activate{id:theme.child("o")},preview_draw,preview_on);assert app.theme==.Obsidian
+    w.input_with(mut app,.Activate{id:sty.child("d")},preview_draw,preview_on);assert app.style==.Dots
+    w.input_with(mut app,.Activate{id:sty.child("g")},preview_draw,preview_on);assert app.style==.Glitch
+    w.input_with(mut app,.Activate{id:sty.child("f")},preview_draw,preview_on);assert app.style==.Solid
+    w.input_with(mut app,.Activate{id:sty.child("a")},preview_draw,preview_on);assert app.style==.Ascii
+    w.input_with(mut app,.Activate{id:prefs.child("demo")},preview_draw,preview_on);assert app.animate
+    w.input_with(mut app,.Activate{id:prefs.child("motion").child("action")},preview_draw,preview_on);assert !app.motion
+    w.input_with(mut app,.Activate{id:prefs.child("motion").child("action")},preview_draw,preview_on);assert app.motion
+    w.input_with(mut app,.Activate{id:prefs.child("reduced").child("action")},preview_draw,preview_on);assert app.reduced
+    assert preview_key(app,12u64).pose==0u64
+    w.input_with(mut app,.Activate{id:prefs.child("sound").child("action")},preview_draw,preview_on);assert !app.sound && app.reduced
 }

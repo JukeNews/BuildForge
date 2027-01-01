@@ -7,7 +7,7 @@ sys.path.insert(0,str(SHARED))
 from stage030 import stage,sha,need,run,pe_x64
 import zlib
 CANON=SRC.parent/"gui_preview/blood"
-PINS={"preview-original":"e971ac39394b61c7fc579c3a5c3c8035368e02024317c977dacdd4c36561c442","manifest-original":"b8556127ae75e8fea24beeab2a835f7cee03c1147e59cc57d62ebe07ad30015a","preview-fixed":"eef67f4825b5c2a88fbd331b5dd6ad82f99a7421f2024f72955b2899c9b00986","manifest-fixed":"5c0f566b2304b39204463ba625c63309eeee648f5a9eb951d08974f1d9164604","renderer":"33b1f7684674f6fc6b41bf84b746d218e0be07dc0399029d9b48caa6f8cd4460","preview-entry-fixed":"3f1905aceab430dfe8e0a7bac8ccf72c2ee5fadacc0d680e69620d06238fd217","manifest-entry-fixed":"990a7bbfdfdfd2e84c07f4c12ed8c1258b7ce9b1f29e17bbfe6191439cd81b26","capture":"3aca1ff80660ed0f3f64e98e4c32dfb34c4ecee2c2c70687e27d68c9bfd452ca","capture-entry":"afbc47376097120ceb186ed7c7cec0fdacb8c02b6bab497121d2a88dc90993b7","workspace":"893dd81910e80cf28fa6bae0cacf1def1b8c783c9fb439232cafc2d56897420d"}
+PINS={"preview-original":"e971ac39394b61c7fc579c3a5c3c8035368e02024317c977dacdd4c36561c442","manifest-original":"b8556127ae75e8fea24beeab2a835f7cee03c1147e59cc57d62ebe07ad30015a","preview-fixed":"eef67f4825b5c2a88fbd331b5dd6ad82f99a7421f2024f72955b2899c9b00986","manifest-fixed":"5c0f566b2304b39204463ba625c63309eeee648f5a9eb951d08974f1d9164604","renderer":"33b1f7684674f6fc6b41bf84b746d218e0be07dc0399029d9b48caa6f8cd4460","preview-entry-fixed":"3f1905aceab430dfe8e0a7bac8ccf72c2ee5fadacc0d680e69620d06238fd217","manifest-entry-fixed":"990a7bbfdfdfd2e84c07f4c12ed8c1258b7ce9b1f29e17bbfe6191439cd81b26","capture":"68b0f70400b07b08bf3b9c9d112bb446be72300900133bf5401df4c231a61a59","layout":"58a481f68877e50aad7409b6f5acb29fbe2e71d3c721d056f402ce26894240c3","preview-polished":"acf779af1494162405f17d6c3f21cfa453828a8287cc71d074f89b33e6b77457","capture-entry":"afbc47376097120ceb186ed7c7cec0fdacb8c02b6bab497121d2a88dc90993b7","workspace":"893dd81910e80cf28fa6bae0cacf1def1b8c783c9fb439232cafc2d56897420d"}
 PATCHES=[["    let rgba:Vec<u8>=[]\n    for i in 0..(raw.len()/3) {let k=i*3;rgba.push(raw[k]);rgba.push(raw[k+1]);rgba.push(raw[k+2]);rgba.push(255)}\n    rgba","    preview_rgba_from_rgb(raw.view_of())"],["fn preview_rgba(s:Preview,tick:u64)->Vec<u8>{","fn preview_rgba_from_rgb(raw:[u8])->Vec<u8>{\n    let rgba: Vec<u8> = []\n    if raw.len != 193536u64 { return rgba }\n    for i in 0u64..64512u64 {let k=i*3u64;rgba.push(raw[k]);rgba.push(raw[k+1u64]);rgba.push(raw[k+2u64]);rgba.push(255u8)}\n    rgba\n}\nfn preview_rgba(s:Preview,tick:u64)->Vec<u8>{"],["    let rgba=preview_rgba(app,0)\n    let img=sh.upload_image","    let rgba=preview_rgba(app,0)\n    if rgba.len()!=258048u64 {sh.close();return 6u8}\n    let img=sh.upload_image"],["let ev:buf<ui.engine.HostEvent>=std.buf.filled","let ev: buf<ui.engine.HostEvent> = std.buf.filled"],["                let old=app.image\n                let changed=sh.replace_image(old,frame.view_of(),288,224)\n                if changed.is_none(){failed=true;open=false}else{app.image=changed;key=next;w.invalidate()}","                if frame.len()!=258048u64 {failed=true;open=false}\n                else {\n                    let old=app.image\n                    let changed=sh.replace_image(old,frame.view_of(),288,224)\n                    if changed.is_none(){failed=true;open=false}else{app.image=changed;key=next;w.invalidate()}\n                }"]]
 LOCAL_PACKAGE="Package { name:\"forge_render\", entry:\"forge_render.main\", caps:[], deps:[Dep{name:\"ui\",allow_ffi:true},Dep{name:\"ui.tokens\"}] }\n"
 def stage_preview(work):
@@ -15,6 +15,7 @@ def stage_preview(work):
  need(sha(CANON/"package.blood")==PINS["manifest-original"],"interactive manifest original pin")
  need(sha(CANON/"render.blood")==PINS["renderer"],"canonical renderer pin")
  need(sha(SRC/"capture.blood")==PINS["capture"],"capture source pin")
+ need(sha(SRC/"preview_draw.bloodpart")==PINS["layout"],"polished layout source pin")
  need(sha(SRC/"capture_entry.blood")==PINS["capture-entry"],"capture entry source pin")
  need(sha(SHARED/"workspace.blood")==PINS["workspace"],"workspace pin")
  preview=(CANON/"preview.blood").read_bytes().decode("utf-8")
@@ -33,8 +34,15 @@ def stage_preview(work):
  need(manifest.count("forge_render.preview_main")==1,"manifest entry patch context differs");manifest=manifest.replace("forge_render.preview_main","forge_render.main",1)
  need(hashlib.sha256(preview.encode()).hexdigest()==PINS["preview-entry-fixed"],"literal preview entry bytes")
  need(hashlib.sha256(manifest.encode()).hexdigest()==PINS["manifest-entry-fixed"],"literal external manifest entry bytes")
+ # Replace only draw implementation and scene preference wiring after known corrected source is verified.
+ start=preview.index("fn preview_draw(");end=preview.index("fn preview_on(",start)
+ preview=preview[:start]+(SRC/"preview_draw.bloodpart").read_bytes().decode("utf-8")+preview[end:]
+ old="        if open {\n            let now=ui.WindowHost.now_ns()"
+ new="        if open {\n            w.prefer(if app.reduced {.Instant}else{.Full})\n            let now=ui.WindowHost.now_ns()"
+ need(preview.count(old)==1,"reduced motion wiring context differs");preview=preview.replace(old,new,1)
+ need(hashlib.sha256(preview.encode()).hexdigest()==PINS["preview-polished"],"polished preview bytes")
  probe=work/"probe";probe.mkdir()
- (probe/"preview.blood").write_bytes(preview.encode());need(sha(probe/"preview.blood")==PINS["preview-entry-fixed"],"staged preview pin")
+ (probe/"preview.blood").write_bytes(preview.encode());need(sha(probe/"preview.blood")==PINS["preview-polished"],"staged preview pin")
  (probe/"package.blood").write_bytes(LOCAL_PACKAGE.encode())
  # Local-source equivalent dependency manifest; external resolver remains unqualified.
  for source,target,key in [(CANON/"render.blood",probe/"render.blood","renderer"),(SRC/"capture.blood",probe/"capture.blood","capture"),(SRC/"capture_entry.blood",probe/"capture_entry.blood","capture-entry"),(SHARED/"workspace.blood",work/"workspace.blood","workspace")]:
@@ -75,7 +83,7 @@ def main():
   need(any((Path(p)/(n+".lib")).is_file() for p in env["LIB"].split(";") if p),"missing SDK library: "+n)
  compiler=tc/"bin/blood.exe";need(run([compiler,"--version"],env,work).strip()==profile["expected_upstream_banner"],"compiler banner")
  run([compiler,"check","forge_render.main","--offline"],env,work,timeout=600)
- tests=("procedural render geometry","reduced motion suppresses impact pose","interactive preview packing rejects malformed RGB and preserves exact RGBA")
+ tests=("procedural render geometry","reduced motion suppresses impact pose","interactive preview packing rejects malformed RGB and preserves exact RGBA","restyled preview routes preserve all original controls")
  results=[]
  for name in tests:
   t=run([compiler,"test","--list","-k",name,"--offline"],env,work,timeout=600);need("listed=1 picked=1 executed=0 passed=0 failed=0 skipped=0 refused=0" in t,"named test census")

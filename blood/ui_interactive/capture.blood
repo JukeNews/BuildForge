@@ -1,0 +1,91 @@
+namespace forge_render
+const CAPW: u64 = 900u64
+const CAPH: u64 = 680u64
+fn cap_point(i:u64)->(u64,u64) {
+    match i {
+        0u64 => (146u64,3u64)
+        1u64 => (134u64,43u64)
+        2u64 => (134u64,107u64)
+        3u64 => (104u64,107u64)
+        4u64 => (62u64,131u64)
+        5u64 => (146u64,171u64)
+        6u64 => (98u64,203u64)
+        _ => (284u64,219u64)
+    }
+}
+fn cap_golden(strike:bool)->[u8;24] {
+    if strike {[29,26,48,24,21,40,197,189,255,110,231,245,199,236,252,185,179,255,111,107,187,7,6,12]}
+    else {[29,26,48,196,190,255,17,15,29,13,11,22,199,236,252,185,179,255,111,107,187,7,6,12]}
+}
+fn cap_near(a:u8,b:u8)->bool {
+    let x=a.to_u64();let y=b.to_u64()
+    if x>=y {x-y<=12u64}else{y-x<=12u64}
+}
+fn cap_pixels(w:ui.Scene<PreviewMsg>,sh:ui.Window,strike:bool)->bool needs {ui.WindowHost} {
+    let sz=sh.pixel_size()
+    if sz.w.to_u64()!=CAPW||sz.h.to_u64()!=CAPH{return false}
+    let total=sz.byte_len();if total!=CAPW*CAPH*4u64{return false}
+    let px: buf<u8> = std.buf.filled<u8>(total,0u8)
+    let got={let dst:[u8]=std.buf.slice_u8_mut(mut px,0u64,total);sh.read_pixels(mut dst)}
+    if got!=total{return false}
+    let .Some(rect)=w.rect_of(ui.key("forge").child("stage").child("anvil")) else{return false}
+    if !(rect.x>=0.0&&rect.y>=0.0&&rect.w==576.0&&rect.h==448.0&&rect.x+rect.w<=CAPW.to_f32()&&rect.y+rect.h<=CAPH.to_f32()){return false}
+    let x0=rect.x.to_u64();let y0=rect.y.to_u64()
+    if x0.to_f32()!=rect.x||y0.to_f32()!=rect.y{return false}
+    let expected=cap_golden(strike);let opposite=cap_golden(!strike)
+    let other_matches=true
+    for i in 0u64..8u64{
+        let (x,y)=cap_point(i)
+        let at=((y0+y*2u64+1u64)*CAPW+x0+x*2u64+1u64)*4u64
+        let k=i*3u64
+        if px.get(at+3u64)<240u8||!cap_near(px.get(at+2u64),expected[k])||!cap_near(px.get(at+1u64),expected[k+1u64])||!cap_near(px.get(at),expected[k+2u64]){return false}
+        if !cap_near(px.get(at+2u64),opposite[k])||!cap_near(px.get(at+1u64),opposite[k+1u64])||!cap_near(px.get(at),opposite[k+2u64]){other_matches=false}
+    }
+    !other_matches
+}
+fn cap_run(mut sh:ui.Window)->u8 needs {ui.WindowHost} {
+    let app=Preview{image:ui.ImageId.none(),style:.Solid,sound:false}
+    let w=ui.Scene.open<PreviewMsg>(96u64,CAPW.to_f32(),CAPH.to_f32())
+    w.prefer(.Instant)
+    let text=ui.OutlineText{advance:8.5}
+    for stage in 0u64..2u64{
+        let strike=stage==1u64
+        if strike{
+            w.input_with(mut app,.Activate{id:ui.key("forge").child("stage").child("prefs").child("demo")},preview_draw,preview_on)
+            if !app.animate{return 3u8}
+        }
+        let pixels=preview_rgba(app,if strike{12u64}else{0u64})
+        if pixels.len()!=258048u64{return 4u8}
+        let id=if strike{sh.replace_image(app.image,pixels.view_of(),288u64,224u64)}else{sh.upload_image(pixels.view_of(),288u64,224u64)}
+        if id.is_none(){return 5u8}
+        app.image=id;w.invalidate()
+        let kind=w.step_with(app,mut sh,text,preview_draw)
+        if kind is ui.engine.FrameKind.Idle{return 6u8}
+        let active=w.wants_frame()
+        let _=sh.present_offscreen(mut w,kind,active)
+        if !cap_pixels(w,sh,strike){return 7u8}
+        if !sh.screenshot(if strike{"anvil-strike.png"}else{"anvil-idle.png"}){return 8u8}
+    }
+    0u8
+}
+fn capture_run()->u8 needs {ui.WindowHost}{
+    let sh=ui.Window.open(CAPW.to_f32(),CAPH.to_f32(),"BuildForge preview offscreen capture",ui.tokens.Theme.Dark,ui.SurfaceMode.Headless{scale:ui.BackingScale.Scale1x})
+    if !sh.is_open(){return 2u8}
+    if sh.host_handle()==0u64{sh.close();return 2u8}
+    let rc=cap_run(mut sh);sh.close()
+    if sh.is_open(){return 9u8}
+    rc
+}
+pub fn capture_main()->u8 {provide {ui.WindowHost}{capture_run()}}
+test "interactive preview packing rejects malformed RGB and preserves exact RGBA" {
+    let bad:Vec<u8> = [1u8,2u8,3u8]
+    assert preview_rgba_from_rgb(bad.view_of()).len()==0u64
+    let raw=forge_frame(.Obsidian,.Solid,true,12u64,true,false)
+    let rgba=preview_rgba_from_rgb(raw.view_of())
+    assert raw.len()==193536u64
+    assert rgba.len()==258048u64
+    for i in 0u64..64512u64 {
+        for ch in 0u64..3u64{assert raw[i*3u64+ch]==rgba[i*4u64+ch]}
+        assert rgba[i*4u64+3u64]==255u8
+    }
+}

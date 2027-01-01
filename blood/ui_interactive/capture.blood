@@ -21,27 +21,27 @@ fn cap_near(a:u8,b:u8)->bool {
     let x=a.to_u64();let y=b.to_u64()
     if x>=y {x-y<=12u64}else{y-x<=12u64}
 }
-fn cap_pixels(w:ui.Scene<PreviewMsg>,sh:ui.Window,strike:bool)->bool needs {ui.WindowHost} {
+fn cap_pixels(w:ui.Scene<PreviewMsg>,sh:ui.Window,strike:bool)->u8 needs {ui.WindowHost} {
     let sz=sh.pixel_size()
-    if sz.w.to_u64()!=CAPW||sz.h.to_u64()!=CAPH{return false}
-    let total=sz.byte_len();if total!=CAPW*CAPH*4u64{return false}
+    if sz.w.to_u64()!=CAPW||sz.h.to_u64()!=CAPH{return 11u8}
+    let total=sz.byte_len();if total!=CAPW*CAPH*4u64{return 12u8}
     let px: buf<u8> = std.buf.filled<u8>(total,0u8)
     let got={let dst:[u8]=std.buf.slice_u8_mut(mut px,0u64,total);sh.read_pixels(mut dst)}
-    if got!=total{return false}
-    let .Some(rect)=w.rect_of(ui.key("forge").child("stage").child("anvil")) else{return false}
-    if !(rect.x>=0.0&&rect.y>=0.0&&rect.w==576.0&&rect.h==448.0&&rect.x+rect.w<=CAPW.to_f32()&&rect.y+rect.h<=CAPH.to_f32()){return false}
+    if got!=total{return 13u8}
+    let .Some(rect)=w.rect_of(ui.key("forge").child("stage").child("anvil")) else{return 14u8}
+    if !(rect.x>=0.0&&rect.y>=0.0&&rect.w==576.0&&rect.h==448.0&&rect.x+rect.w<=CAPW.to_f32()&&rect.y+rect.h<=CAPH.to_f32()){return 15u8}
     let x0=rect.x.to_u64();let y0=rect.y.to_u64()
-    if x0.to_f32()!=rect.x||y0.to_f32()!=rect.y{return false}
+    if x0.to_f32()!=rect.x||y0.to_f32()!=rect.y{return 16u8}
     let expected=cap_golden(strike);let opposite=cap_golden(!strike)
     let other_matches=true
     for i in 0u64..8u64{
         let (x,y)=cap_point(i)
         let at=((y0+y*2u64+1u64)*CAPW+x0+x*2u64+1u64)*4u64
         let k=i*3u64
-        if px.get(at+3u64)<240u8||!cap_near(px.get(at+2u64),expected[k])||!cap_near(px.get(at+1u64),expected[k+1u64])||!cap_near(px.get(at),expected[k+2u64]){return false}
+        if px.get(at+3u64)<240u8||!cap_near(px.get(at+2u64),expected[k])||!cap_near(px.get(at+1u64),expected[k+1u64])||!cap_near(px.get(at),expected[k+2u64]){return 17u8+i.to_u8()}
         if !cap_near(px.get(at+2u64),opposite[k])||!cap_near(px.get(at+1u64),opposite[k+1u64])||!cap_near(px.get(at),opposite[k+2u64]){other_matches=false}
     }
-    !other_matches
+    if other_matches {25u8}else{0u8}
 }
 fn cap_run(mut sh:ui.Window)->u8 needs {ui.WindowHost} {
     let app=Preview{image:ui.ImageId.none(),style:.Solid,sound:false}
@@ -63,7 +63,8 @@ fn cap_run(mut sh:ui.Window)->u8 needs {ui.WindowHost} {
         if kind is ui.engine.FrameKind.Idle{return 6u8}
         let active=w.wants_frame()
         let _=sh.present_offscreen(mut w,kind,active)
-        if !cap_pixels(w,sh,strike){return 7u8}
+        let readback=cap_pixels(w,sh,strike)
+        if readback!=0u8{return readback+(if strike {32u8}else{0u8})}
         if !sh.screenshot(if strike{"anvil-strike.png"}else{"anvil-idle.png"}){return 8u8}
     }
     0u8

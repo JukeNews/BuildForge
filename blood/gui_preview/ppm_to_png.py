@@ -9,8 +9,9 @@ expected={
  "theme-2-style-2-760x540.ppm":(760,540),"theme-3-style-3-760x540.ppm":(760,540),
  "theme-4-style-0-760x540.ppm":(760,540),"compact-dots-400x480.ppm":(400,480),
  "stacked-ascii-480x640.ppm":(480,640),"wide-solid-1040x620.ppm":(1040,620)}
-if sys.argv[3:]==['--events']:
- expected={f'event-{name}-760x540.ppm':(760,540) for name in ('idle','running','paused','cancelled','complete','failed')}
+if sys.argv[3:] in (['--events'],['--drain-events']):
+ names=('idle','running','paused','cancelled','complete','failed')+ (('draining',) if sys.argv[3:]==['--drain-events'] else ())
+ expected={f'event-{name}-760x540.ppm':(760,540) for name in names}
 elif sys.argv[3:]: raise RuntimeError('unknown mode')
 root,out=map(Path,sys.argv[1:3]);out.mkdir()
 if {p.name for p in root.iterdir()}!=set(expected):raise RuntimeError("unexpected frame set")

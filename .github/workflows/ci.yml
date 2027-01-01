@@ -8,6 +8,7 @@ on:
       - 'experiment/rust-gui-event-reducer'
       - 'experiment/rust-gui-event-preview'
       - 'experiment/rust-pause-drain-projection'
+      - 'experiment/rust-gui-draining-preview'
     tags:
       - '**'
   pull_request:

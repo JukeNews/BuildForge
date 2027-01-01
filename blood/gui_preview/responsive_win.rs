@@ -2,6 +2,8 @@
 mod render;
 mod layout;
 mod events;
+mod product_status;
+use product_status::ProductStatus;
 use events::{Phase,Event,Progress,Receipt};
 use layout::{R,Layout};
 use std::{cell::RefCell,ffi::c_void,io::Write,path::Path,ptr::{null,null_mut}};
@@ -47,8 +49,8 @@ const STYLE:u32=0x00cf0000; // overlapped, resizable
 const THEMES:[&str;5]=["Obsidian","Biolum","UV","Solar","Emerald"];
 const STYLES:[&str;4]=["ASCII","Dots","Glitch","Solid"];
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-struct S{theme:usize,style:usize,running:bool,motion:bool,reduced:bool,sound:bool,tick:u64,focus:usize,phase:Option<Phase>}
-const INITIAL:S=S{theme:0,style:0,running:false,motion:true,reduced:false,sound:false,tick:0,focus:0,phase:None};
+struct S{theme:usize,style:usize,running:bool,motion:bool,reduced:bool,sound:bool,tick:u64,focus:usize,phase:Option<Phase>,product:Option<ProductStatus>,pending:Option<u64>}
+const INITIAL:S=S{theme:0,style:0,running:false,motion:true,reduced:false,sound:false,tick:0,focus:0,phase:None,product:None,pending:None};
 thread_local!{static STATE:RefCell<Demo>=RefCell::new(Demo::new());}
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(Some(0)).collect()}
 fn col(c:render::Rgb)->u32{c[0]|(c[1]<<8)|(c[2]<<16)}
@@ -60,31 +62,37 @@ fn label(s:S,i:usize)->&'static str{let on=active(s,i);match i{0..=4=>THEMES[i],
 fn cycle_focus(mut s:S,back:bool)->S{s.focus=(s.focus+if back{12}else{1})%13;s}
 fn key_action(w:Wp)->Option<usize>{match w{0x31..=0x39=>Some(w-0x31),0x44=>Some(9),0x4d=>Some(10),0x52=>Some(11),0x53=>Some(12),_=>None}}
 fn change(i:usize){STATE.with(|c|c.borrow_mut().activate(i))}
-struct Demo{view:S,job:events::State,clock:u64,age:u64}
+struct Demo{view:S,job:product_status::Model,clock:u64,age:u64,drain_ticks:u8}
 impl Demo{
- fn new()->Self{let mut job=events::State::default();job.set_sound(false);job.take_stop();let mut s=Self{view:INITIAL,job,clock:0,age:0};s.sync();s}
- fn sync(&mut self){self.view.phase=Some(self.job.phase);self.view.running=self.job.phase==Phase::Running;self.view.sound=self.job.sound;}
- fn pulse(&mut self){self.job.take_stop();if let Some(token)=self.job.poll(self.clock){let _valid=self.job.valid_play(token);/* explicitly no audio sink */}self.sync()}
- fn progress(&mut self,budget:u64){let n=self.job.done;let j=self.job.generation;let _=self.job.consume(j,Event::Progress(Progress{done:n,total:2,compiled:n,cached:0,failed:0,active:1,budget,stopping:false,cancelled:false}),self.clock);self.sync();}
- fn finish(&mut self,rc:i64,cancel:bool){let j=self.job.generation;let complete=rc==0;let compiled=if complete{2}else{self.job.done};let failed=if rc==1{1}else{0};let _=self.job.consume(j,Event::Finished(Receipt{expected:2,compiled,cached:0,failed,complete,linked:false,device:false,stopped:cancel,cancelled:cancel,link_requested:false}),self.clock);
- self.job.exited(j,rc,self.clock);self.job.drained(j,self.clock);self.job.joined(j,self.clock);self.pulse();}
+ fn new()->Self{let mut job=product_status::Model::new();job.state.set_sound(false);job.state.take_stop();let mut s=Self{view:INITIAL,job,clock:0,age:0,drain_ticks:0};s.sync();s}
+ fn sync(&mut self){let v=self.job.view();self.view.phase=Some(self.job.state.phase);self.view.product=Some(v.status);self.view.pending=v.requested_budget;self.view.running=self.job.state.phase==Phase::Running||v.status==ProductStatus::PauseDraining;self.view.sound=self.job.state.sound;}
+ fn pulse(&mut self){self.job.state.take_stop();if let Some(token)=self.job.state.poll(self.clock){let _valid=self.job.state.valid_play(token);/* explicitly no audio sink */}self.sync()}
+ fn progress(&mut self,budget:u64,active:u64,n:u64){let j=self.job.state.generation;let _=self.job.consume(j,Event::Progress(Progress{done:n,total:2,compiled:n,cached:0,failed:0,active,budget,stopping:false,cancelled:false}),self.clock);self.sync();}
+ fn finish(&mut self,rc:i64,cancel:bool){let j=self.job.state.generation;let complete=rc==0;let compiled=if complete{2}else{self.job.state.done};let failed=if rc==1{1}else{0};let _=self.job.consume(j,Event::Finished(Receipt{expected:2,compiled,cached:0,failed,complete,linked:false,device:false,stopped:cancel,cancelled:cancel,link_requested:false}),self.clock);
+ self.job.state.exited(j,rc,self.clock);self.job.state.drained(j,self.clock);self.job.state.joined(j,self.clock);self.pulse();}
  fn activate(&mut self,i:usize){if i>=13{return}self.view.focus=i;
- if i==9{match self.job.phase{Phase::Disconnected|Phase::Success|Phase::Failed|Phase::Cancelled|Phase::Stopped=>{
- if let Some(j)=self.job.generation.checked_add(1){if self.job.begin(j,false){self.age=0;self.view.tick=0;self.job.take_stop();self.job.accepted(j,self.clock);self.progress(100);self.pulse();}}
- },Phase::Running|Phase::Paused=>{self.job.request_cancel(self.job.generation);self.finish(3,true)},_=>{} }}
- else if i==12{self.job.set_sound(!self.job.sound);self.pulse()}
+ if i==9{match self.job.state.phase{Phase::Disconnected|Phase::Success|Phase::Failed|Phase::Cancelled|Phase::Stopped=>{
+ if let Some(j)=self.job.state.generation.checked_add(1){if self.job.start(j,self.clock){self.age=0;self.drain_ticks=0;self.view.tick=0;self.progress(100,1,0);self.pulse();}}
+ },Phase::Running|Phase::Paused=>{self.job.cancel(self.job.state.generation);self.finish(3,true)},_=>{} }}
+ else if i==12{self.job.state.set_sound(!self.job.state.sound);self.pulse()}
  else{self.view=changed(self.view,i)}self.sync();}
  fn key(&mut self,w:Wp,shift:bool){if w==9{self.view=cycle_focus(self.view,shift)}
  else if w==13||w==32{self.activate(self.view.focus)}
- else if w==0x50{match self.job.phase{Phase::Running=>self.progress(0),Phase::Paused=>self.progress(100),_=>{}}}
+ else if w==0x50{let v=self.job.view();let next=if v.requested_budget==Some(0)||v.requested_budget.is_none()&&self.job.state.phase==Phase::Paused{100}else{0};self.job.request_budget(self.job.state.generation,next);self.sync();}
  else if let Some(i)=key_action(w){self.activate(i)}}
  fn timer(&mut self)->bool{self.clock=self.clock.saturating_add(80);let before=self.view;
- if self.job.phase==Phase::Running{
- self.age+=1;if self.age==20{let j=self.job.generation;let _=self.job.consume(j,Event::Progress(Progress{done:1,total:2,compiled:1,cached:0,failed:0,active:1,budget:100,stopping:false,cancelled:false}),self.clock);}
+ let v=self.job.view();
+ if let Some(budget)=v.requested_budget{self.drain_ticks=0;self.progress(budget,1,self.job.state.done);}
+ else if v.status==ProductStatus::PauseDraining{self.drain_ticks=self.drain_ticks.saturating_add(1);
+ if self.drain_ticks>=10{let n=self.job.state.done+1;if n>=2{self.finish(0,false)}else{self.age=self.age.max(20);self.progress(0,0,n);}}}
+ else if self.job.state.phase==Phase::Running{
+ self.age+=1;if self.age==20{self.progress(100,1,1);}
  if self.age>=40{self.finish(0,false)}
+ }
  if self.view.running&&self.view.motion&&!self.view.reduced{self.view.tick=self.view.tick.wrapping_add(1)}
- }self.pulse();self.view!=before}
+ self.pulse();self.view!=before}
 }
+
 unsafe fn fill(dc:H,r:R,c:u32)->bool{
     let b=CreateSolidBrush(c);if b.is_null(){return false}
     let ok=FillRect(dc,&r,b)!=0;DeleteObject(b);ok
@@ -104,7 +112,7 @@ const MUTED:render::Rgb=[178,189,208];
 const BADGE_BG:render::Rgb=[48,38,29];
 const BADGE_INK:render::Rgb=[244,211,163];
 fn accent(s:S)->render::Rgb{render::PALETTES[s.theme][2]}
-fn state_text(s:S)->&'static str{if let Some(p)=s.phase{return match p{Phase::Disconnected=>"Idle",Phase::Starting=>"Demo: starting",Phase::Running=>"Demo: running",Phase::Paused=>"Demo: paused",Phase::Draining=>"Demo: stopping",Phase::Cancelling=>"Demo: cancelling",Phase::Finalizing=>"Demo: finalizing",Phase::Success=>"Demo: complete",Phase::Failed=>"Demo: failed",Phase::Stopped=>"Demo: stopped",Phase::Cancelled=>"Demo: cancelled"}}if s.reduced{"Reduced motion - static"}else if !s.motion{"Animation disabled"}else if s.running{"Working sample"}else{"Idle"}}
+fn state_text(s:S)->&'static str{match s.pending{Some(0)=>return "Pause requested",Some(_)=>return "Resume requested",None=>{}}if s.product==Some(ProductStatus::PauseDraining){return "Draining active jobs"}if s.product==Some(ProductStatus::PauseUnconfirmed){return "Pause not confirmed"}if let Some(p)=s.phase{return match p{Phase::Disconnected=>"Idle",Phase::Starting=>"Demo: starting",Phase::Running=>"Demo: running",Phase::Paused=>"Demo: paused",Phase::Draining=>"Demo: stopping",Phase::Cancelling=>"Demo: cancelling",Phase::Finalizing=>"Demo: finalizing",Phase::Success=>"Demo: complete",Phase::Failed=>"Demo: failed",Phase::Stopped=>"Demo: stopped",Phase::Cancelled=>"Demo: cancelled"}}if s.reduced{"Reduced motion - static"}else if !s.motion{"Animation disabled"}else if s.running{"Working sample"}else{"Idle"}}
 unsafe fn stroke(dc:H,r:R,c:render::Rgb)->bool{
     fill(dc,R{l:r.l,t:r.t,r:r.r,b:r.t+1},col(c))&&
     fill(dc,R{l:r.l,t:r.b-1,r:r.r,b:r.b},col(c))&&
@@ -273,16 +281,18 @@ unsafe fn offscreen_suite(dir:&Path)->Result<(),String>{
     println!("OFFSCREEN_GDI frames={} verified_exact_anvil_pixels={} control_sample_checks={} gradient_endpoint_checks={} saved=8 desktop=none window=none audio=none engine=none",frames,pixels,frames*26,frames*2);
     Ok(())
 }
-fn event_snapshots()->[(S,&'static str,&'static str);6]{
+fn event_snapshots()->[(S,&'static str,&'static str);7]{
     let mut d=Demo::new();let idle=d.view;d.key(0x44,false);for _ in 0..12{d.timer();}let running=d.view;
-    d.key(0x50,false);let paused=d.view;d.key(0x44,false);let cancelled=d.view;
-    d.key(0x44,false);for _ in 0..40{d.timer();}let complete=d.view;d.key(0x44,false);d.finish(1,false);let failed=d.view;
-    [(idle,"idle","Idle"),(running,"running","Demo: running"),(paused,"paused","Demo: paused"),(cancelled,"cancelled","Demo: cancelled"),(complete,"complete","Demo: complete"),(failed,"failed","Demo: failed")]
+    d.key(0x50,false);d.timer();let draining=d.view;for _ in 0..10{d.timer();}let paused=d.view;
+    d.key(0x44,false);let cancelled=d.view;d.key(0x44,false);for _ in 0..40{d.timer();}let complete=d.view;
+    d.key(0x44,false);d.finish(1,false);let failed=d.view;
+    [(idle,"idle","Idle"),(running,"running","Demo: running"),(draining,"draining","Draining active jobs"),(paused,"paused","Demo: paused"),(cancelled,"cancelled","Demo: cancelled"),(complete,"complete","Demo: complete"),(failed,"failed","Demo: failed")]
 }
-unsafe fn event_suite(dir:&Path)->Result<(),String>{
+unsafe fn event_suite(dir:&Path,include_drain:bool)->Result<(),String>{
     std::fs::create_dir(dir).map_err(|e|e.to_string())?;
-    let mut unique=std::collections::HashSet::new();let mut exact=0usize;
+    let mut unique=std::collections::HashSet::new();let mut exact=0usize;let mut count=0;
     for(s,name,label_expected) in event_snapshots(){
+        if !include_drain&&name=="draining"{continue}
         if state_text(s)!=label_expected{return Err("status label mismatch".into())}
         let w=760;let h=540;let q=layout::layout(w,h).ok_or("layout")?;
         let d=Dib::new(w,h)?;if !draw(d.dc,w,h,s)||GdiFlush()==0{return Err("event draw failed".into())}exact+=verify_frame(&d,&q,s)?;
@@ -290,13 +300,13 @@ unsafe fn event_suite(dir:&Path)->Result<(),String>{
         if !region.chunks_exact(3).any(|p|p==expected_color(INK)){return Err("missing status text ink".into())}
         if !unique.insert(region){return Err("duplicate status raster".into())}
         one_offscreen(w,h,s,Some(&dir.join(format!("event-{name}-760x540.ppm"))))?;
-        one_offscreen(400,480,s,None)?;
+        one_offscreen(400,480,s,None)?;count+=1;
     }
-    println!("EVENT_RENDER status_frames=6 compact_checks=6 distinct_status_regions={} exact_wide_anvil_pixels={} desktop=none window=none audio=none engine=none",unique.len(),exact);
+    println!("EVENT_RENDER status_frames={} compact_checks={} distinct_status_regions={} exact_wide_anvil_pixels={} desktop=none window=none audio=none engine=none",count,count,unique.len(),exact);
     Ok(())
 }
 unsafe fn run(args:&[String])->i32{
-    if args.len()==3&&args[1]=="--event-suite"{return match event_suite(Path::new(&args[2])){Ok(())=>0,Err(e)=>{eprintln!("HOLD: {}",e);4}};}
+    if args.len()==3&&(args[1]=="--event-suite"||args[1]=="--drain-event-suite"){return match event_suite(Path::new(&args[2]),args[1]=="--drain-event-suite"){Ok(())=>0,Err(e)=>{eprintln!("HOLD: {}",e);4}};}
 
     if args.len()==2&&args[1]=="--self-test"{return if self_test(){println!("Native responsive ABI/state/layout self-test PASS");0}else{3}}
     if args.len()==3&&args[1]=="--offscreen-suite"{
@@ -331,17 +341,28 @@ mod preview_tests{
     #[test]fn typed_demo_keyboard_state_and_no_animation_when_paused(){
         let mut d=Demo::new();assert_eq!(d.view.phase,Some(Phase::Disconnected));assert!(!d.view.sound);
         for _ in 0..9{d.key(9,false)}assert_eq!(d.view.focus,9);assert_eq!(d.view.phase,Some(Phase::Disconnected));d.key(13,false);
-        assert_eq!(d.view.phase,Some(Phase::Running));let j=d.job.generation;assert!(d.view.running);
-        for _ in 0..20{d.timer();}assert_eq!(d.job.done,1);let tick=d.view.tick;
-        d.key(0x50,false);assert_eq!(d.view.phase,Some(Phase::Paused));assert!(active(d.view,9));assert!(!d.view.running);assert_eq!(label(d.view,9),"Stop demo");
-        for _ in 0..50{d.timer();}assert_eq!(d.view.tick,tick);assert_eq!(d.job.done,1);assert_eq!(d.job.generation,j);
-        d.key(0x50,false);assert_eq!(d.view.phase,Some(Phase::Running));d.key(0x44,false);assert_eq!(d.view.phase,Some(Phase::Cancelled));assert!(!active(d.view,9));assert_eq!(label(d.view,9),"Start demo");
-        d.key(32,false);assert_eq!(d.job.generation,j+1);d.key(0x52,false);assert!(d.view.reduced);assert_eq!(state_text(d.view),"Demo: running");for _ in 0..40{d.timer();}assert_eq!(d.view.phase,Some(Phase::Success));assert_eq!(d.view.tick,0);assert_eq!(d.job.done,2);
-        d.key(0x53,false);assert!(d.view.sound);assert_eq!(d.view.focus,12);d.key(0x44,false);let mut n=0;for _ in 0..10{d.timer();n+=1;}assert_eq!(n,10);d.finish(1,false);
-        assert_eq!(d.view.phase,Some(Phase::Failed));assert!(!d.view.running);assert_eq!(d.job.poll(99999),None);
+        assert_eq!(d.view.phase,Some(Phase::Running));let j=d.job.state.generation;assert!(d.view.running);
+        for _ in 0..12{d.timer();}assert_eq!(d.job.state.done,0);
+        d.key(0x50,false);assert_eq!(state_text(d.view),"Pause requested");assert_eq!(d.view.phase,Some(Phase::Running));
+        d.timer();assert_eq!(state_text(d.view),"Draining active jobs");assert!(d.view.running);assert!(active(d.view,9));assert_eq!(label(d.view,9),"Stop demo");
+        for _ in 0..9{d.timer();assert_eq!(state_text(d.view),"Draining active jobs");assert_eq!(d.job.state.done,0)}
+        d.timer();assert_eq!(state_text(d.view),"Demo: paused");assert_eq!(d.view.phase,Some(Phase::Paused));assert!(!d.view.running);assert_eq!(d.job.state.done,1);let tick=d.view.tick;
+        for _ in 0..50{d.timer();}assert_eq!(d.view.tick,tick);assert_eq!(d.job.state.done,1);assert_eq!(d.job.state.generation,j);
+        d.key(0x50,false);assert_eq!(state_text(d.view),"Resume requested");assert_eq!(d.view.phase,Some(Phase::Paused));d.timer();assert_eq!(d.view.phase,Some(Phase::Running));assert_eq!(d.job.state.generation,j);
+        d.key(0x44,false);assert_eq!(d.view.phase,Some(Phase::Cancelled));assert!(!active(d.view,9));assert_eq!(label(d.view,9),"Start demo");
+        d.key(32,false);assert_eq!(d.job.state.generation,j+1);d.key(0x52,false);assert!(d.view.reduced);assert_eq!(state_text(d.view),"Demo: running");for _ in 0..40{d.timer();}assert_eq!(d.view.phase,Some(Phase::Success));assert_eq!(d.view.tick,0);assert_eq!(d.job.state.done,2);
+        d.key(0x53,false);assert!(d.view.sound);assert_eq!(d.view.focus,12);d.key(0x44,false);for _ in 0..10{d.timer();}d.finish(1,false);
+        assert_eq!(d.view.phase,Some(Phase::Failed));assert!(!d.view.running);assert_eq!(d.job.state.poll(99999),None);
     }
-    #[test]fn six_status_snapshots_derive_from_events(){
-        let rows=event_snapshots();for (row,phase) in rows.iter().zip([Phase::Disconnected,Phase::Running,Phase::Paused,Phase::Cancelled,Phase::Success,Phase::Failed]){assert_eq!(row.0.phase,Some(phase));assert_eq!(state_text(row.0),row.2);assert_eq!(row.0.running,phase==Phase::Running)}
+    #[test]fn seven_status_snapshots_derive_from_events(){
+        let rows=event_snapshots();for (row,phase) in rows.iter().zip([Phase::Disconnected,Phase::Running,Phase::Paused,Phase::Paused,Phase::Cancelled,Phase::Success,Phase::Failed]){assert_eq!(row.0.phase,Some(phase));assert_eq!(state_text(row.0),row.2);assert_eq!(row.0.running,phase==Phase::Running||row.1=="draining")}
+    }
+    #[test]fn interrupt_and_late_completion_during_synthetic_drain(){
+        let mut d=Demo::new();d.key(0x44,false);d.key(0x50,false);d.timer();assert_eq!(state_text(d.view),"Draining active jobs");
+        d.key(0x50,false);assert_eq!(state_text(d.view),"Resume requested");d.timer();assert_eq!(state_text(d.view),"Demo: running");assert_eq!(d.job.state.done,0);assert_eq!(d.job.state.generation,1);
+        d.key(0x50,false);d.timer();d.key(0x44,false);assert_eq!(state_text(d.view),"Demo: cancelled");assert_eq!(d.job.state.done,0);
+        d.key(0x44,false);for _ in 0..20{d.timer();}assert_eq!(d.job.state.done,1);d.key(0x50,false);d.timer();assert_eq!(state_text(d.view),"Draining active jobs");for _ in 0..10{d.timer();}
+        assert_eq!(state_text(d.view),"Demo: complete");assert_eq!(d.job.state.done,2);assert_eq!(d.job.state.generation,2);
     }
     #[test]fn measured_palette_contrast(){
         for theme in 0..5{

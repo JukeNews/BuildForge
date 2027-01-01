@@ -1,0 +1,53 @@
+name: BuildForge Rust synthetic pause/drain projection acceptance
+on:
+  push:
+    branches: ['experiment/rust-pause-drain-projection']
+    paths: ['blood/gui_preview/pause_projection.rs','.github/workflows/rust-pause-drain-projection.yml']
+permissions:
+  contents: read
+jobs:
+  native-pure:
+    if: github.repository == 'JukeNews/BuildForge' && github.event_name == 'push' && github.ref == 'refs/heads/experiment/rust-pause-drain-projection'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Native pure projection and 16 synthetic cases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected x64 host' }
+          $rust = Get-Command rustc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $version=(& $rust.Source --version --verbose | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch 'host: x86_64-pc-windows-msvc' -or $version -notmatch 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf') { throw 'Expected previously qualified native Rust compiler' }
+          Write-Output $version
+          $pins=@{
+            'app.py'='493a6937643ebf0b45c20a8802521b6453a5a8de'
+            'engine.py'='87397cf9aee86f7daa9603b6b5db71de543c394b'
+            'blood/gui_preview/events.rs'='47a35df9ab8890c021cb3598797b50d48b855f8a'
+            'blood/gui_preview/responsive_win.rs'='238eb534b3939fd6695556a0cf846e1a064cdf26'
+          }
+          foreach($path in $pins.Keys){if ((& git hash-object $path).Trim() -ne $pins[$path]){throw "Source pin differs: $path"}}
+          $work=Join-Path $env:RUNNER_TEMP ('forge-rust-pure-pause-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $exe=Join-Path $work 'pause-projection-tests.exe'
+          & $rust.Source --edition=2021 --target=x86_64-pc-windows-msvc -O blood/gui_preview/pause_projection.rs -o $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bytes=[System.IO.File]::ReadAllBytes($exe)
+          $pe=[BitConverter]::ToInt32($bytes,60)
+          if ([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b) { throw 'Wrong native PE machine' }
+          $out=& $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out | Write-Output
+          if (@($out | Where-Object { $_ -match '^CASE [0-9]{2} PASS ' }).Count -ne 16 -or $out -notcontains 'PAUSE_DRAIN_PROJECTION PASS cases=16 actual_engine=none actual_process_control=none actual_gui=none audio=none') { throw 'Missing exact synthetic witness cases' }
+          for ($i=1;$i -le 16;$i++){if (@($out | Where-Object { $_.StartsWith(('CASE {0:00} PASS ' -f $i)) }).Count -ne 1){throw 'Duplicate or missing numbered witness'}}
+          Get-FileHash -Algorithm SHA256 $exe

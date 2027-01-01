@@ -1,0 +1,1 @@
+Workspace {toolchain:"0.0.30", members:["probe","vendor/pkg/abi","vendor/pkg/color","vendor/pkg/gpu","vendor/pkg/motion","vendor/pkg/verify","vendor/pkg/ui","vendor/pkg/ui/authority","vendor/pkg/ui/doc","vendor/pkg/ui/handoff","vendor/pkg/ui/render_plan","vendor/pkg/ui/tokens"] }

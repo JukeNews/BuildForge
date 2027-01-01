@@ -1,0 +1,104 @@
+namespace forge_probe
+pub const W: u64 = 320u64
+pub const H: u64 = 220u64
+@derive(Copy, Eq) enum Msg { Toggle }
+@derive(Copy) struct Probe { image: ui.ImageId, flipped: bool = false }
+fn draw(s: Probe, mut v: ui.View<Msg>) {
+    let pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+    v.col("probe", ui.Box { gap: 8.0, style: pad }) { mut v =>
+        v.label(if s.flipped { "Frame B" } else { "Frame A" })
+        v.image("panel", ui.Size { w: 128.0, h: 128.0 }, s.image)
+        v.button("switch", "Replace texture", .Toggle)
+    }
+}
+fn on(mut s: Probe, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Toggle => s.flipped = !s.flipped }
+    move cmds
+}
+fn color(q: u64) -> (u8,u8,u8) {
+    match q {
+        0u64 => (240u8,16u8,16u8)
+        1u64 => (16u8,240u8,16u8)
+        2u64 => (16u8,16u8,240u8)
+        _ => (240u8,240u8,16u8)
+    }
+}
+fn fixture(flip: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0u64..16u64 { for x in 0u64..16u64 {
+        let q = (if x >= 8u64 { 1u64 } else { 0u64 }) + (if y >= 8u64 { 2u64 } else { 0u64 })
+        let (r,g,b) = color((q + (if flip { 1u64 } else { 0u64 })) % 4u64)
+        out.push(r); out.push(g); out.push(b); out.push(255u8)
+    } }
+    out
+}
+fn component(got: u8, want: u8) -> bool { if want > 128u8 { got >= 184u8 } else { got <= 64u8 } }
+fn verify_frame(scene: ui.Scene<Msg>, sh: ui.Window, flip: bool) -> bool needs { ui.WindowHost } {
+    let sz = sh.pixel_size()
+    if sz.w.to_u64() != W || sz.h.to_u64() != H { return false }
+    let total = sz.byte_len()
+    if total != W * H * 4u64 { return false }
+    let px: buf<u8> = std.buf.filled<u8>(total,0u8)
+    let got = { let dst: [u8] = std.buf.slice_u8_mut(mut px,0u64,total); sh.read_pixels(mut dst) }
+    if got != total { return false }
+    let .Some(rect) = scene.rect_of(ui.key("probe").child("panel")) else { return false }
+    if !(rect.x >= 0.0 && rect.y >= 0.0 && rect.w >= 16.0 && rect.h >= 16.0 && rect.x+rect.w <= W.to_f32() && rect.y+rect.h <= H.to_f32()) { return false }
+    for iy in 0u64..4u64 { for ix in 0u64..4u64 {
+        let gx = 2u64*ix+1u64; let gy = 2u64*iy+1u64
+        let x = (rect.x+rect.w*gx.to_f32()/8.0).to_u64()
+        let y = (rect.y+rect.h*gy.to_f32()/8.0).to_u64()
+        if x >= W || y >= H { return false }
+        let off = (y*W+x)*4u64
+        let q = (if gx >= 4u64 { 1u64 } else { 0u64 }) + (if gy >= 4u64 { 2u64 } else { 0u64 })
+        let (r,g,b) = color((q+(if flip { 1u64 } else { 0u64 }))%4u64)
+        if px.get(off+3u64) < 240u8 || !component(px.get(off),b) || !component(px.get(off+1u64),g) || !component(px.get(off+2u64),r) { return false }
+    } }
+    true
+}
+fn exercise(mut sh: ui.Window) -> u8 needs { ui.WindowHost } {
+    let a = fixture(false)
+    let first = sh.upload_image(a.view_of(),16u64,16u64)
+    if first.is_none() { return 3u8 }
+    let app = Probe { image:first }
+    let scene = ui.Scene.open<Msg>(64u64,W.to_f32(),H.to_f32())
+    scene.prefer(.Instant)
+    let text = ui.OutlineText {}
+    let k1 = scene.step_with(app,mut sh,text,draw)
+    if k1 is ui.engine.FrameKind.Idle { return 4u8 }
+    let active1 = scene.wants_frame()
+    let _ = sh.present_offscreen(mut scene,k1,active1)
+    if !verify_frame(scene,sh,false) || verify_frame(scene,sh,true) { return 5u8 }
+    scene.input_with(mut app,.Activate { id:ui.key("probe").child("switch") },draw,on)
+    if !app.flipped { return 6u8 }
+    let b = fixture(true)
+    let second = sh.replace_image(first,b.view_of(),16u64,16u64)
+    if second.is_none() { return 7u8 }
+    app.image = second
+    scene.invalidate()
+    let k2 = scene.step_with(app,mut sh,text,draw)
+    if k2 is ui.engine.FrameKind.Idle { return 8u8 }
+    let active2 = scene.wants_frame()
+    let _ = sh.present_offscreen(mut scene,k2,active2)
+    if !verify_frame(scene,sh,true) || verify_frame(scene,sh,false) { return 9u8 }
+    0u8
+}
+fn run_probe() -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(W.to_f32(),H.to_f32(),"BuildForge offscreen verification",ui.tokens.Theme.Dark,ui.SurfaceMode.Headless { scale:ui.BackingScale.Scale1x })
+    if !sh.is_open() { return 2u8 }
+    if sh.host_handle() == 0u64 { sh.close(); return 2u8 }
+    let rc = exercise(mut sh)
+    sh.close()
+    if sh.is_open() { return 10u8 }
+    rc
+}
+pub fn main() -> u8 { provide { ui.WindowHost } { run_probe() } }
+test "probe toggle is actually reachable" {
+    let app = Probe { image:ui.ImageId.none() }
+    let scene = ui.Scene.open<Msg>(64u64,W.to_f32(),H.to_f32())
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(app,mut shell,ui.OutlineText {},draw)
+    scene.input_with(mut app,.Activate { id:ui.key("probe").child("switch") },draw,on)
+    assert app.flipped
+    scene.input_with(mut app,.Activate { id:ui.key("probe").child("switch") },draw,on)
+    assert !app.flipped
+}

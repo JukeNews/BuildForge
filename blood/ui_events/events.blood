@@ -66,10 +66,10 @@ pub fn valid_play(s:State,p:Play)->bool {
 }
 pub fn poll(mut s:State,t:u64)->Option<Play> {
     if !s.sound||s.stop_pending{return .None}
-    match s.last { .Some(last)=>{if t<last||t-last<190u64{return .None}} .None=>{} }
-    match s.first { .Some(d)=>{if t<d{return .None};s.first=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Start1})} .None=>{} }
-    match s.second { .Some(d)=>{if t<d{return .None};s.second=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Start2})} .None=>{} }
-    match s.finish { .Some(d)=>{if t<d{return .None};s.finish=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Finish})} .None=>{} }
+    match s.last { .Some(last)=>{if t<last||t-last<190u64{return .None}}, .None=>{} }
+    match s.first { .Some(d)=>{if t<d{return .None};s.first=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Start1})}, .None=>{} }
+    match s.second { .Some(d)=>{if t<d{return .None};s.second=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Start2})}, .None=>{} }
+    match s.finish { .Some(d)=>{if t<d{return .None};s.finish=.None;s.last=.Some(t);return .Some(Play{generation:s.generation,epoch:s.epoch,tone:.Finish})}, .None=>{} }
     .None
 }
 fn mark_fault(mut s:State) {if !s.fault{s.fault=true;invalidate(mut s)};s.phase=.Finalizing}
@@ -170,7 +170,7 @@ pub fn consume(mut s:State,j:u64,line:str,t:u64)->bool {
     if ev=="finished" {
         let .Some(r)=parse_receipt(v) else{mark_fault(mut s);settle(mut s,t);return false}
         if r.link_requested!=s.link_requested||(s.total!=0u64&&s.total!=r.expected){mark_fault(mut s);settle(mut s,t);return false}
-        match s.receipt { .Some(prev)=>{if prev!=r{mark_fault(mut s);settle(mut s,t);return false}} .None=>{} }
+        match s.receipt { .Some(prev)=>{if prev!=r{mark_fault(mut s);settle(mut s,t);return false}}, .None=>{} }
         s.receipt=.Some(r);s.done=r.compiled+r.cached+r.failed;s.total=r.expected;s.compiled=r.compiled;s.cached=r.cached;s.failed=r.failed;s.phase=.Finalizing
         settle(mut s,t);return true
     }

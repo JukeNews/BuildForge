@@ -22,7 +22,11 @@ unavailable. Hosted Windows x64 qualification is not a clean-machine test.
 The executables are deliberately unsigned. The SHA-256 manifest verifies
 file identity, not publisher identity. No installer, updater, developer
 toolchain, third-party DLL, sound recording or user data is included.
-Windows graphics and OS runtime libraries are required.
+Windows graphics and OS runtime libraries are required, plus an already
+installed Microsoft Visual C++ v14 Redistributable (x64), at least as recent
+as the MSVC build tools used. This demo does not include or install it.
+Official prerequisite: https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
+Blood 0.0.30 intentionally links this dynamic runtime; no static CRT workaround.
 
 Licenses: LICENSE contains the unmodified BuildForge license;
 notices/Blood/LICENSE, THIRD-PARTY-NOTICES.md and UNICODE-LICENSE.txt retain

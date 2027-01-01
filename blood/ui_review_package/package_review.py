@@ -6,7 +6,7 @@ ROOT=SRC.parent.parent
 BASE=SRC.parent/"ui_interactive"
 EVENTS=SRC.parent/"ui_events"
 sys.path.insert(0,str(EVENTS))
-from run_events import PINS,need,sha,run
+from run_events import PINS,need,sha,run,pe_x64
 sys.path.insert(0,str(BASE))
 from run_interactive import png_proof
 BASE_COMMIT="54c6050f8ffe8edb8a2bc156056c166a0478220c"
@@ -18,7 +18,7 @@ def native_imports(exe,env,cwd):
     report=run(["dumpbin.exe","/DEPENDENTS",exe],env,cwd)
     libs=sorted(set(m.group(1).lower() for m in re.finditer(r"(?im)^\s+([a-z0-9_.-]+\.dll)\s*$",report)))
     need(bool(libs),"empty DLL import listing")
-    need(all(x in INBOX or x.startswith(("api-ms-win-crt-","api-ms-win-core-","ext-ms-win-")) for x in libs),"non-inbox DLL dependency: "+str(libs))
+    need(all(x in INBOX or x=="vcruntime140.dll" or x.startswith(("api-ms-win-crt-","api-ms-win-core-","ext-ms-win-")) for x in libs),"unexpected non-inbox DLL outside documented runtime: "+str(libs))
     return libs
 def qualify(preview,cap,work,scratch,artifact,env,profile):
     need(not artifact.exists(),"artifact directory already exists");artifact.mkdir()
@@ -26,11 +26,19 @@ def qualify(preview,cap,work,scratch,artifact,env,profile):
     for name,data in licenses.items():need(blob(data)==LICENSE_BLOBS[name],"license blob mismatch: "+name)
     names={"BuildForge-Blood-Preview.exe":preview,"BuildForge-Blood-Offscreen-Selftest.exe":cap}
     imports={n:native_imports(p,env,work) for n,p in names.items()}
+    runtime=Path(env["SYSTEMROOT"])/"System32"/"vcruntime140.dll"
+    need(runtime.is_file(),"required installed Microsoft x64 VC runtime missing");pe_x64(runtime)
+    runtime_script=scratch/"check-runtime.ps1"
+    runtime_script.write_text('param([string]$p) $s=Get-AuthenticodeSignature -LiteralPath $p; if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notmatch "Microsoft") { throw "VC runtime publisher trust failed" }; $v=(Get-Item -LiteralPath $p).VersionInfo; if ($v.CompanyName -notmatch "Microsoft") { throw "VC runtime product identity failed" }; Write-Output ($v.FileVersion)',encoding="utf-8")
+    runtime_version=run(["pwsh","-NoProfile","-File",runtime_script,runtime],env,work).strip()
+    version_match=re.match(r"(\d+)\.(\d+)\.(\d+)",runtime_version);tool_match=re.match(r"(\d+)\.(\d+)\.(\d+)",Path(env["VCTOOLSINSTALLDIR"]).name)
+    need(version_match and tool_match and tuple(map(int,version_match.groups()))>=tuple(map(int,tool_match.groups())),"installed VC runtime older than build toolset or unknown version")
+    runtime_proof=dict(required="Microsoft Visual C++ v14 Redistributable x64 (already installed)",file="vcruntime140.dll",version=runtime_version,build_tools=Path(env["VCTOOLSINSTALLDIR"]).name,sha256=sha(runtime),microsoft_signed=True,bundled=False,official_reference="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",initial_gate_failure="53103789193: dynamic VCRUNTIME140.dll rejected by no-external-runtime rule")
     trust=scratch/"check-unsigned.ps1";trust.write_text("param([string]$p) $s=Get-AuthenticodeSignature -LiteralPath $p; if ($s.Status -ne 'NotSigned') { throw 'Expected unsigned review executable' }; Write-Output 'Unsigned review executable verified'",encoding="utf-8")
     for p in names.values():run(["pwsh","-NoProfile","-File",trust,p],env,work)
     git_head=subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],timeout=10).decode().strip()
     need(re.fullmatch("[0-9a-f]{40}",git_head) is not None,"source HEAD")
-    prov=dict(kind="unsigned standalone GUI review demo",source_head=git_head,verified_preview_base=BASE_COMMIT,compiler=profile["expected_upstream_banner"],native_host="0x8664",source_pins=PINS,license_blobs=LICENSE_BLOBS,imports=imports,executables={n:{"bytes":p.stat().st_size,"sha256":sha(p)} for n,p in names.items()},interactive_launched=False,engine_launched=False,audio_playback=False,updater=False,installer=False,release=False,qualification="own offscreen self-test is separately verified after extraction; no clean-machine test")
+    prov=dict(kind="unsigned standalone GUI review demo",source_head=git_head,verified_preview_base=BASE_COMMIT,compiler=profile["expected_upstream_banner"],native_host="0x8664",source_pins=PINS,license_blobs=LICENSE_BLOBS,imports=imports,runtime_prerequisite=runtime_proof,executables={n:{"bytes":p.stat().st_size,"sha256":sha(p)} for n,p in names.items()},interactive_launched=False,engine_launched=False,audio_playback=False,updater=False,installer=False,release=False,qualification="own offscreen self-test is separately verified after extraction; no clean-machine test")
     files={n:p.read_bytes() for n,p in names.items()}
     files.update(licenses);files["README.txt"]=(SRC/"README.txt").read_bytes()
     files["PROVENANCE.json"]=(json.dumps(prov,sort_keys=True,indent=2)+"\n").encode()

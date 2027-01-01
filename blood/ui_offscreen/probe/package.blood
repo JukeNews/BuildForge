@@ -1,1 +1,1 @@
-Package { name:"forge_probe", entry:"forge_probe.main", caps:[], deps:[Dep{name:"ui",allow_ffi:true}] }
+Package { name:"forge_probe", entry:"forge_probe.main", caps:[], deps:[Dep{name:"ui",allow_ffi:true},Dep{name:"ui.tokens"}] }

@@ -3,7 +3,7 @@ import ctypes,hashlib,json,os,platform,re,shutil,struct,subprocess,sys
 from pathlib import Path
 from stage030 import stage,sha,need,run,pe_x64
 SRC=Path(__file__).resolve().parent
-PINS={"probe/main.blood":"f8939bfe174ea731f79b5defc1613c8eaccb5e519d0985e4ab4279c3b88583ab","probe/package.blood":"b7ab8247dab2fe6a9c5139c7a2c35dafe18a275b86eb16b5de79f239518bc988","workspace.blood":"893dd81910e80cf28fa6bae0cacf1def1b8c783c9fb439232cafc2d56897420d"}
+PINS={"probe/main.blood":"f8939bfe174ea731f79b5defc1613c8eaccb5e519d0985e4ab4279c3b88583ab","probe/package.blood":"aa060e818f8094120788b66f9750da4155d5c24d6937b89f57c8c13586c41905","workspace.blood":"893dd81910e80cf28fa6bae0cacf1def1b8c783c9fb439232cafc2d56897420d"}
 def main():
  need(os.name=="nt" and platform.machine().lower() in ("amd64","x86_64") and struct.calcsize("P")==8,"native Windows x64")
  a,b=ctypes.c_ushort(),ctypes.c_ushort();k=ctypes.WinDLL("kernel32",use_last_error=True);k.GetCurrentProcess.restype=ctypes.c_void_p;k.IsWow64Process2.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ushort),ctypes.POINTER(ctypes.c_ushort)]

@@ -6,6 +6,7 @@ on:
       - 'experiment/rust-gui-responsive-preview'
       - 'experiment/rust-gui-polished-preview'
       - 'experiment/rust-gui-event-reducer'
+      - 'experiment/rust-gui-event-preview'
     tags:
       - '**'
   pull_request:

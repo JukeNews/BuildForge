@@ -69,7 +69,8 @@ def main():
  result=json.loads(out);need(result["caller_sha256"]==proof["image"]["sha256"] and result["dll_sha256"]==sha(dll) and result["native_dll_calls"]==3180 and result["distinct_registered_threads"]==5 and result["actual_loaded_dll_matches"] is True,"incomplete native receipt")
  txt=run([python,"-B",ROOT/"blood/elf_audit.py","--repo",ROOT,"--built-lib",dll,"--scratch",scratch],env,work);audit=json.loads(txt)
  need(audit["synthetic_files_vs_actual_parser"]==264 and audit["outcomes"]=={"malformed":184,"none":44,"4k":28,"4k+16k":8},"parser scope mismatch")
- print(json.dumps({"scope":"native Windows x64 BuildForge synthetic component only","archive_sha256":pin["profile"]["archive_sha256"],"store":pin["store"],"compiler":pin["expected_upstream_banner"],"suite_each":16,"suite_runs":3,"native":result,"synthetic_parser_cases":264,"smoke_sha256":sha(smoke),"header_sha256":sha(hdr),"release":False},sort_keys=True))
+ check_pins()
+ print(json.dumps({"scope":"native Windows x64 BuildForge synthetic component only","fixture_ref":"a6b35bd5d879dc2a029f69de077cad72003d2916","checkout_commit":os.environ.get("GITHUB_SHA"),"archive_sha256":pin["profile"]["archive_sha256"],"store":pin["store"],"compiler":pin["expected_upstream_banner"],"suite_each":16,"suite_runs":3,"native":result,"synthetic_parser_cases":264,"smoke_sha256":sha(smoke),"header_sha256":sha(hdr),"release":False},sort_keys=True))
 if __name__=="__main__":
  if len(sys.argv)==3 and sys.argv[1]=="--worker":worker(Path(sys.argv[2]).resolve())
  else:main()

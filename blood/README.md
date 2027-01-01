@@ -33,3 +33,15 @@ The [0.0.24 Windows baseline](https://github.com/JukeNews/BuildForge/actions/run
 
 ## Optional whole-file audit
 Pass `--native --elf-audit` to either CI driver from the full experimental checkout. It creates 264 synthetic x86-64/AArch64 ELF files, compares the actual BuildForge Python parser with aggregated results from the freshly built Blood library, and reports scalar-only per-call medians. This is a developer diagnostic, not a faster runtime or an install requirement. The normal build path still uses the Python parser; no binaries are bundled.
+
+
+## Separate official 0.0.30 Windows x64 canaries
+
+The 0.0.28 lock remains a historical reproducibility input; these later checks use an explicitly authenticated local 0.0.30 compiler and matching standard store (`#29ac5249` / `#0a10e4f8`).
+
+- Page-policy component: [run 53090944246](https://github.com/JukeNews/BuildForge/actions/runs/53090944246), exact commit `02d5e06e1cc30fab088d37b38d76dc448343e3f3`. All 16 tests passed in each of VM/dev, native/dev and native/release; 636 synthetic page-policy cases on each of five registered native threads (3,180 DLL calls), plus 264 synthetic ELF parser cases.
+- Separate offscreen UI probe: [run 53096506708](https://github.com/JukeNews/BuildForge/actions/runs/53096506708), exact commit `13e16b745c1a50ae5651450ee31b7b2d0cc25adf`. One native host-effects test and actual two-frame offscreen readback passed; VM refused host effects as intended. No claim of desktop-window, application UI, engine, audio, physical GPU, or end-user installation qualification.
+
+- Canonical anvil renderer probe: [run 53098882602](https://github.com/JukeNews/BuildForge/actions/runs/53098882602), exact commit `c536c0e4639b9faafcd8fef4397804a16e300f11`. Native offscreen readback passed four sampled renderer states (idle Obsidian/solid, running Obsidian/solid, running Solar/dots, and running Solar/dots with reduced motion). Three semantic controls (Run, theme/style, reduce motion) were activated; eight independent RGB sample points were checked per frame. One native control-state test passed and VM refused host effects as intended. This proves canonical offscreen renderer sampling, not a desktop window, continuous animation timing, application engine, audio, or physical GPU performance.
+
+All three were isolated native Windows x64 experiments. They did not change the normal BuildForge parser or application dependencies and did not publish a compiler, app, installer or release. The 0.0.28 lock and earlier evidence remain unchanged.

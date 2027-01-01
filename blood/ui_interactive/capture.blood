@@ -30,13 +30,15 @@ fn cap_pixels(w:ui.Scene<PreviewMsg>,sh:ui.Window,strike:bool)->u8 needs {ui.Win
     if got!=total{return 13u8}
     let .Some(rect)=w.rect_of(ui.key("forge").child("stage").child("anvil")) else{return 14u8}
     if !(rect.x>=0.0&&rect.y>=0.0&&rect.w==576.0&&rect.h==448.0&&rect.x+rect.w<=CAPW.to_f32()&&rect.y+rect.h<=CAPH.to_f32()){return 15u8}
-    let x0=rect.x.to_u64();let y0=rect.y.to_u64()
-    if x0.to_f32()!=rect.x||y0.to_f32()!=rect.y{return 16u8}
     let expected=cap_golden(strike);let opposite=cap_golden(!strike)
     let other_matches=true
     for i in 0u64..8u64{
         let (x,y)=cap_point(i)
-        let at=((y0+y*2u64+1u64)*CAPW+x0+x*2u64+1u64)*4u64
+        // A native layout may have fractional origin; take actual physical pixel centers in its rect.
+        let sx=(rect.x+x.to_f32()*2.0+1.0).to_u64()
+        let sy=(rect.y+y.to_f32()*2.0+1.0).to_u64()
+        if sx>=CAPW||sy>=CAPH{return 26u8}
+        let at=(sy*CAPW+sx)*4u64
         let k=i*3u64
         if px.get(at+3u64)<240u8||!cap_near(px.get(at+2u64),expected[k])||!cap_near(px.get(at+1u64),expected[k+1u64])||!cap_near(px.get(at),expected[k+2u64]){return 17u8+i.to_u8()}
         if !cap_near(px.get(at+2u64),opposite[k])||!cap_near(px.get(at+1u64),opposite[k+1u64])||!cap_near(px.get(at),opposite[k+2u64]){other_matches=false}

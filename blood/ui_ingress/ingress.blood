@@ -1,0 +1,104 @@
+namespace forge_render
+@derive(Copy) struct Wire {
+  started:bool=false,exit_seen:bool=false,drain_seen:bool=false,join_seen:bool=false,ended:bool=false,count:u64=0
+}
+fn wire_out(s:str)->bool needs {std.sys.Stdio} {
+    let w=std.io.StdoutWriter.with_capacity(0u64)
+    try {w.write_str(s)?;std.io.StdoutWriter.finish(move w)?;true} catch {_=>false}
+}
+fn wire_apply(mut app:Preview,mut state:Wire,line:std.bytes.Bytes)->bool {
+    if state.ended||state.count>=32u64{return false}
+    state.count+=1u64
+    let text:Option<str> = try{.Some(line.to_str()?)}catch{_=>.None}
+    let .Some(s)=text else{return false}
+    if s=="!START" {
+        if state.started{return false}
+        state.started=true
+        if !forge_events.begin(mut app.build,1u64,false){return false}
+        let _=forge_events.take_stop(mut app.build)
+        return forge_events.accepted(mut app.build,1u64,0u64)
+    }
+    if !state.started{return false}
+    if s=="!CANCEL" {
+        if state.exit_seen||app.build.cancel_requested{return false}
+        forge_events.request_cancel(mut app.build,1u64)
+        return app.build.cancel_requested
+    }
+    if s=="!EXIT0"||s=="!EXIT3"||s=="!EXIT1" {
+        if state.exit_seen{return false}
+        state.exit_seen=true
+        let rc:i64=if s=="!EXIT0"{0i64}else if s=="!EXIT3"{3i64}else{1i64}
+        forge_events.exited(mut app.build,1u64,rc,20u64)
+        return true
+    }
+    if s=="!DRAIN" {
+        if state.drain_seen{return false}
+        state.drain_seen=true
+        forge_events.drained(mut app.build,1u64,21u64)
+        return true
+    }
+    if s=="!JOIN" {
+        if state.join_seen{return false}
+        state.join_seen=true
+        // Do not apply the join until END and actual physical EOF.
+        return true
+    }
+    if s=="!FAULT" {
+        let _=preview_apply_line(mut app,1u64,"invalid transport record",15u64)
+        return app.build.fault
+    }
+    if s=="!END" {
+        if !state.exit_seen||!state.drain_seen||!state.join_seen||forge_events.terminal(app.build){return false}
+        state.ended=true
+        return true
+    }
+    let b=line.view_of()
+    if b.len()<3u64||b[0]!=69u8||b[2]!=58u8||(b[1]!=49u8&&b[1]!=50u8)||state.drain_seen{return false}
+    let payload:Option<str> = try{.Some(line.to_str_range(3u64,b.len())?)}catch{_=>.None}
+    let .Some(event)=payload else{return false}
+    let j=if b[1]==49u8{1u64}else{2u64}
+    let before=app.build
+    let accepted=preview_apply_line(mut app,j,event,10u64)
+    if j==2u64{return !accepted&&app.build==before}
+    accepted||app.build.fault
+}
+fn wire_run()->u8 needs {std.sys.Stdio} {
+    let app=Preview{image:ui.ImageId.none()}
+    let state=Wire{}
+    let line=std.bytes.Bytes.new()
+    let scratch=std.bytes.Bytes.new()
+    loop {
+        scratch.clear()
+        let n:Option<u64> = try{.Some(std.sys.Stdio.read_in_max(mut scratch,8192u64)?)}catch{_=>.None}
+        let .Some(got)=n else{return 2u8}
+        if got!=scratch.len()||got>8192u64{return 2u8}
+        if got==0u64{break}
+        let bytes=scratch.view_of()
+        for i in 0u64..got {
+            let v=bytes[i]
+            if v==10u8 {
+                if !wire_apply(mut app,mut state,line){return 2u8}
+                line.clear()
+                if !wire_out("ACK ${forge_events.label(app.build)}\n"){return 2u8}
+            }else{
+                if state.ended||line.len()>=262147u64{return 2u8}
+                line.push_byte(v)
+            }
+        }
+    }
+    // Mandatory physical LF; an unterminated END (or any other frame) is never accepted.
+    if line.len()!=0u64||!state.ended||!state.exit_seen||!state.drain_seen||!state.join_seen{return 2u8}
+    forge_events.joined(mut app.build,1u64,22u64)
+    if !forge_events.terminal(app.build)||preview_key(app,12u64).pose!=0u64{return 2u8}
+    let scene=ui.Scene.open<PreviewMsg>(96u64,900.0,680.0)
+    scene.prefer(.Instant)
+    let shell=ui.FakeShell{};let text=ui.OutlineText{advance:8.5}
+    let _=scene.step_with(app,mut shell,text,preview_draw)
+    let .Some(_)=scene.rect_of(ui.key("forge").child("stage").child("prefs").child("progress")) else{return 2u8}
+    if app.build.phase==.Success {
+        if app.build.finish!=.Some(440u64){return 2u8}
+    }else if app.build.finish!=.None{return 2u8}
+    if !wire_out("RESULT ${forge_events.label(app.build)}\n"){return 2u8}
+    0u8
+}
+pub fn main()->u8 {provide {std.sys.SystemStdio}{wire_run()}}

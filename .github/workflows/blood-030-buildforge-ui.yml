@@ -4,6 +4,7 @@ on:
     branches: ['experiment/blood-0.0.30-windows-x64']
     paths:
       - 'blood/ui_offscreen/**'
+      - 'blood/gui_preview/blood/render.blood'
       - '.github/workflows/blood-030-buildforge-ui.yml'
 permissions:
   contents: read
@@ -44,7 +45,7 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - name: Verify official compiler and run isolated synthetic component tests
+      - name: Verify official compiler and run isolated anvil renderer gate
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -74,5 +75,5 @@ jobs:
           Get-Command lld-link.exe -CommandType Application -ErrorAction Stop | Out-Null
           $env:BLOOD_CC = $clang.Source
           $python = Join-Path $env:pythonLocation 'python.exe'
-          & $python .\blood\ui_offscreen\run_ui.py $archive (Join-Path $scratch 'toolchain') $scratch (Join-Path $env:GITHUB_WORKSPACE 'upstream')
+          & $python .\blood\ui_offscreen\run_ui.py $archive (Join-Path $scratch 'toolchain') $scratch (Join-Path $env:GITHUB_WORKSPACE 'upstream') anvil
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

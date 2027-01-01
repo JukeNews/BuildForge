@@ -1,0 +1,149 @@
+namespace forge_probe.anvil
+const PW: u64 = 420u64
+const PH: u64 = 360u64
+@derive(Copy, Eq) enum Msg { Run, ThemeStyle, Reduce }
+@derive(Copy) struct Preview { image: ui.ImageId, running: bool = false, solar: bool = false, reduced: bool = false }
+fn draw(s: Preview, mut v: ui.View<Msg>) {
+    let pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+    v.col("anvil", ui.Box { gap: 8.0, style: pad }) { mut v =>
+        v.label(if s.running { "BuildForge / sampled running preview" } else { "BuildForge / sampled idle preview" })
+        v.image("panel", ui.Size { w: 288.0, h: 224.0 }, s.image)
+        v.row("controls", ui.Box { gap: 8.0 }) { mut v =>
+            v.button("run", if s.running { "Stop" } else { "Run demo" }, .Run)
+            v.button("theme", if s.solar { "Solar / dots" } else { "Obsidian / solid" }, .ThemeStyle)
+            v.button("reduce", if s.reduced { "Reduce ON" } else { "Reduce OFF" }, .Reduce)
+        }
+    }
+}
+fn on(mut s: Preview, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Run => s.running = !s.running
+        .ThemeStyle => s.solar = !s.solar
+        .Reduce => s.reduced = !s.reduced
+    }
+    move cmds
+}
+fn state_ok(s: Preview, i: u64) -> bool {
+    match i {
+        0u64 => !s.running && !s.solar && !s.reduced
+        1u64 => s.running && !s.solar && !s.reduced
+        2u64 => s.running && s.solar && !s.reduced
+        3u64 => s.running && s.solar && s.reduced
+        _ => false
+    }
+}
+fn coord(i: u64) -> (u64, u64) {
+    match i {
+        0u64 => (146u64,3u64)
+        1u64 => (134u64,43u64)
+        2u64 => (134u64,107u64)
+        3u64 => (104u64,107u64)
+        4u64 => (62u64,131u64)
+        5u64 => (146u64,171u64)
+        6u64 => (98u64,203u64)
+        _ => (284u64,219u64)
+    }
+}
+// Literal independently derived expected RGB points; no renderer call in GPU oracle.
+fn golden(stage: u64) -> [u8; 24] {
+    match stage {
+        0u64 => [29,26,48,196,190,255,17,15,29,13,11,22,199,236,252,185,179,255,111,107,187,7,6,12]
+        1u64 => [29,26,48,24,21,40,197,189,255,110,231,245,199,236,252,185,179,255,111,107,187,7,6,12]
+        2u64 => [48,28,13,39,23,11,253,195,142,253,224,71,254,238,176,253,183,122,181,105,44,12,7,5]
+        _ => [48,28,13,253,195,142,29,17,9,21,12,7,254,238,176,253,183,122,181,105,44,12,7,5]
+    }
+}
+fn make_rgba(s: Preview, stage: u64) -> Vec<u8> {
+    let theme = if s.solar { forge_render.Theme.Solar } else { forge_render.Theme.Obsidian }
+    let style = if s.solar { forge_render.RenderStyle.Dots } else { forge_render.RenderStyle.Solid }
+    let tick = if s.running { 12u64 } else { 0u64 }
+    let rgb = forge_render.forge_frame(theme,style,s.running,tick,true,s.reduced)
+    let out: Vec<u8> = []
+    if rgb.len() != 193536u64 { return out }
+    let want = golden(stage)
+    for i in 0u64..8u64 {
+        let (x,y) = coord(i)
+        let at = (y*288u64+x)*3u64
+        for ch in 0u64..3u64 { if rgb[at+ch] != want[i*3u64+ch] { return out } }
+    }
+    for i in 0u64..64512u64 {
+        let at = i*3u64
+        out.push(rgb[at]); out.push(rgb[at+1u64]); out.push(rgb[at+2u64]); out.push(255u8)
+    }
+    out
+}
+fn near(a: u8,b: u8) -> bool {
+    let x=a.to_u64(); let y=b.to_u64()
+    if x>=y { x-y<=8u64 } else { y-x<=8u64 }
+}
+fn read_mask(scene: ui.Scene<Msg>,sh: ui.Window) -> u64 needs { ui.WindowHost } {
+    let sz=sh.pixel_size()
+    if sz.w.to_u64()!=PW || sz.h.to_u64()!=PH { return 0u64 }
+    let total=sz.byte_len(); if total!=PW*PH*4u64 { return 0u64 }
+    let px: buf<u8> = std.buf.filled<u8>(total,0u8)
+    let got={let dst: [u8] = std.buf.slice_u8_mut(mut px,0u64,total);sh.read_pixels(mut dst)}
+    if got!=total { return 0u64 }
+    let .Some(rect)=scene.rect_of(ui.key("anvil").child("panel")) else { return 0u64 }
+    if !(rect.x>=0.0 && rect.y>=0.0 && rect.w==288.0 && rect.h==224.0 && rect.x+rect.w<=PW.to_f32() && rect.y+rect.h<=PH.to_f32()) { return 0u64 }
+    let x0=rect.x.to_u64(); let y0=rect.y.to_u64()
+    if x0.to_f32()!=rect.x || y0.to_f32()!=rect.y { return 0u64 }
+    let mask=0u64
+    for stage in 0u64..4u64 {
+        let expect=golden(stage); let matches=true
+        for i in 0u64..8u64 {
+            let (x,y)=coord(i); let at=((y0+y)*PW+x0+x)*4u64; let k=i*3u64
+            if px.get(at+3u64)<240u8 || !near(px.get(at+2u64),expect[k]) || !near(px.get(at+1u64),expect[k+1u64]) || !near(px.get(at),expect[k+2u64]) { matches=false }
+        }
+        if matches { mask=mask|(1u64<<stage) }
+    }
+    mask
+}
+fn activate(mut scene: ui.Scene<Msg>,mut s: Preview,stage: u64) {
+    let controls=ui.key("anvil").child("controls")
+    let target=if stage==1u64 { controls.child("run") } else if stage==2u64 { controls.child("theme") } else { controls.child("reduce") }
+    scene.input_with(mut s,.Activate { id: target },draw,on)
+}
+fn exercise(mut sh: ui.Window) -> u8 needs { ui.WindowHost } {
+    let s=Preview { image: ui.ImageId.none() }
+    let scene=ui.Scene.open<Msg>(64u64,PW.to_f32(),PH.to_f32())
+    scene.prefer(.Instant)
+    let text=ui.OutlineText {}
+    for stage in 0u64..4u64 {
+        if stage!=0u64 { activate(mut scene,mut s,stage) }
+        if !state_ok(s,stage) { return 3u8 }
+        let rgba=make_rgba(s,stage)
+        if rgba.len()!=258048u64 { return 4u8 }
+        let id=if stage==0u64 { sh.upload_image(rgba.view_of(),288u64,224u64) } else { sh.replace_image(s.image,rgba.view_of(),288u64,224u64) }
+        if id.is_none() { return 5u8 }
+        s.image=id
+        scene.invalidate()
+        let kind=scene.step_with(s,mut sh,text,draw)
+        if kind is ui.engine.FrameKind.Idle { return 6u8 }
+        let active=scene.wants_frame()
+        let _=sh.present_offscreen(mut scene,kind,active)
+        if read_mask(scene,sh)!=(1u64<<stage) { return 7u8 }
+    }
+    0u8
+}
+fn run_anvil() -> u8 needs { ui.WindowHost } {
+    let sh=ui.Window.open(PW.to_f32(),PH.to_f32(),"BuildForge anvil offscreen",ui.tokens.Theme.Dark,ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    if !sh.is_open() { return 2u8 }
+    if sh.host_handle()==0u64 { sh.close();return 2u8 }
+    let rc=exercise(mut sh)
+    sh.close()
+    if sh.is_open() { return 8u8 }
+    rc
+}
+pub fn main() -> u8 { provide { ui.WindowHost } { run_anvil() } }
+test "actual anvil controls reach four sampled states" {
+    let s=Preview { image: ui.ImageId.none() }
+    let scene=ui.Scene.open<Msg>(64u64,PW.to_f32(),PH.to_f32())
+    let shell=ui.FakeShell {};let text=ui.OutlineText {}
+    let _=scene.step_with(s,mut shell,text,draw)
+    for stage in 0u64..4u64 {
+        if stage!=0u64 { activate(mut scene,mut s,stage) }
+        assert state_ok(s,stage)
+        assert make_rgba(s,stage).len()==258048u64
+        scene.invalidate();let _=scene.step_with(s,mut shell,text,draw)
+    }
+}
